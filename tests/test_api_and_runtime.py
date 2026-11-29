@@ -155,10 +155,16 @@ def test_agent_skill_mcp_config_routes(client):
     assert client.post("/api/config/model", json={"model": "gemini-2.5-pro"}).status_code == 200
     assert client.post("/api/config/swarm", json={"enabled": False, "max_parallel_agents": 8}).status_code == 200
     assert client.post("/api/config/goal", json={"max_rounds": 3, "require_approval": False}).status_code == 200
+    assert client.post(
+        "/api/config/compaction",
+        json={"summarize_every_n_turns": 7, "overlap_turns": 2, "token_threshold": 150000, "recent_events_verbatim": 15},
+    ).status_code == 200
     cfg = client.get("/api/config").get_json()
     assert cfg["llm"]["model"] == "gemini-2.5-pro"
     assert cfg["features"]["swarm"]["max_parallel_agents"] == 8
     assert cfg["features"]["goal"]["max_rounds"] == 3
+    assert cfg["features"]["compaction"]["summarize_every_n_turns"] == 7
+    assert cfg["features"]["compaction"]["recent_events_verbatim"] == 15
 
 
 def test_workflow_schedule_artifact_upload_routes(client):

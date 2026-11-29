@@ -148,6 +148,15 @@ def register_config_routes(app: Flask, orchestrator: Orchestrator) -> None:
         cp = orchestrator.config.features.compaction
         if "enabled" in data:
             cp.enabled = bool(data["enabled"])
+        if "summarize_every_n_turns" in data:
+            cp.summarize_every_n_turns = max(1, int(data["summarize_every_n_turns"]))
+        if "overlap_turns" in data:
+            cp.overlap_turns = max(0, int(data["overlap_turns"]))
+        if "token_threshold" in data:
+            cp.token_threshold = max(1000, int(data["token_threshold"]))
+        if "recent_events_verbatim" in data:
+            cp.recent_events_verbatim = max(2, int(data["recent_events_verbatim"]))
+            cp.keep_recent_events = cp.recent_events_verbatim
         if "max_history_events" in data:
             cp.max_history_events = max(10, int(data["max_history_events"]))
         if "keep_recent_events" in data:

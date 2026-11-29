@@ -1,136 +1,344 @@
 {% extends "base.html" %}
 {% block title_suffix %} — Configuration{% endblock %}
 {% block topbar_title %}Configuration{% endblock %}
+{% block topbar_actions %}
+  <span class="badge {{ 'green' if config.llm.api_key_configured else 'amber' }}" id="keyStatusBadge">
+    {{ 'Gemini API Key Connected' if config.llm.api_key_configured else 'Gemini API Key Missing' }}
+  </span>
+{% endblock %}
 
 {% block content %}
 <div class="page-container">
-  <div class="page-inner">
-    <div class="page-header">
-      <h1>Runtime Configuration</h1>
-      <span class="badge {{ 'green' if config.llm.api_key_configured else 'amber' }}" id="keyStatusBadge">
-        {{ 'Gemini API Key Configured' if config.llm.api_key_configured else 'Gemini API Key Missing' }}
-      </span>
-    </div>
+  <div class="page-inner" style="max-width:960px;">
 
-    <div class="card">
-      <h3 style="margin-top:0;">Gemini API Key</h3>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <input class="input" type="password" id="apiKeyInput" placeholder="AIza..." />
-        <label style="white-space:nowrap; font-size:13px;"><input type="checkbox" id="persistEnv" checked /> Save to .env</label>
-        <button class="btn btn-primary" onclick="saveApiKey()">Save Key</button>
+    <!-- Gemini API Key -->
+    <div class="settings-card">
+      <div class="settings-card-title">Gemini API Key</div>
+      <div class="settings-card-sub">Connect Google Gemini API using your GEMINI_API_KEY</div>
+      <div class="settings-row">
+        <input class="input" type="password" id="apiKeyInput" placeholder="AIza..." style="max-width:440px;" />
+        <div class="settings-row-controls">
+          <label style="font-size:12.5px; color:var(--text-muted); white-space:nowrap;">
+            <input type="checkbox" id="persistEnv" checked /> Save to .env
+          </label>
+          <button class="btn btn-primary btn-pill btn-sm" onclick="saveApiKey()">Save</button>
+        </div>
       </div>
     </div>
 
-    <div class="grid-2">
-      <div class="card">
-        <h3 style="margin-top:0;">Models & Thinking</h3>
-        <label class="field-label">Coordinator Model</label>
-        <select class="select" id="cfgModel">
+    <!-- Models & Thinking -->
+    <div class="settings-card">
+      <div class="settings-card-title">Models &amp; Thinking</div>
+      <div class="settings-card-sub">Select Gemini models and thinking behavior for coordinator and workers</div>
+      <div class="settings-row">
+        <span>Coordinator model</span>
+        <select class="select" id="cfgModel" style="width:240px;">
           {% for m in config.llm.available_models %}
           <option value="{{ m }}" {% if m == config.llm.model %}selected{% endif %}>{{ m }}</option>
           {% endfor %}
         </select>
-
-        <label class="field-label" style="margin-top:12px;">Worker Model (/swarm, /workflow, dynamic)</label>
-        <select class="select" id="cfgWorkerModel">
+      </div>
+      <div class="settings-row">
+        <span>Worker model (/swarm, /workflow, dynamic)</span>
+        <select class="select" id="cfgWorkerModel" style="width:240px;">
           {% for m in config.llm.available_models %}
           <option value="{{ m }}" {% if m == config.llm.worker.model %}selected{% endif %}>{{ m }}</option>
           {% endfor %}
         </select>
-
-        <label class="field-label" style="margin-top:12px;">Thinking Level</label>
-        <select class="select" id="cfgThinkLevel">
+      </div>
+      <div class="settings-row">
+        <span>Thinking level</span>
+        <select class="select" id="cfgThinkLevel" style="width:240px;">
           <option value="" {% if config.llm.thinking.level == '' %}selected{% endif %}>Model Default</option>
           <option value="minimal" {% if config.llm.thinking.level == 'minimal' %}selected{% endif %}>minimal</option>
           <option value="low" {% if config.llm.thinking.level == 'low' %}selected{% endif %}>low</option>
           <option value="medium" {% if config.llm.thinking.level == 'medium' %}selected{% endif %}>medium</option>
           <option value="high" {% if config.llm.thinking.level == 'high' %}selected{% endif %}>high</option>
         </select>
-
-        <label style="display:block; margin-top:12px; font-size:13px;">
-          <input type="checkbox" id="cfgIncludeThoughts" {% if config.llm.thinking.include_thoughts %}checked{% endif %} />
-          Include model thoughts in Task Activity
-        </label>
-
-        <button class="btn btn-primary" style="margin-top:14px;" onclick="saveModels()">Apply Model Settings</button>
       </div>
-
-      <div class="card">
-        <h3 style="margin-top:0;">Execution Modes & Guardrails</h3>
-        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fSwarm" {% if config.features.swarm.enabled %}checked{% endif %} /> /swarm (parallel worker agents)</label>
-        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fWorkflow" {% if config.features.workflow.enabled %}checked{% endif %} /> /workflow (ordered stage pipelines)</label>
-        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fExpert" {% if config.features.expert.enabled %}checked{% endif %} /> /expert (single named specialist)</label>
-        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fGoal" {% if config.features.goal.enabled %}checked{% endif %} /> /goal (plan + reviewer loop)</label>
-        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fClarify" {% if config.features.clarify.enabled %}checked{% endif %} /> Clarifying questions (ask_user)</label>
-        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fHitl" {% if config.features.hitl.enabled %}checked{% endif %} /> HITL confirmation on sensitive tools</label>
-        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fCompact" {% if config.features.compaction.enabled %}checked{% endif %} /> Context compaction</label>
-
-        <label class="field-label" style="margin-top:12px;">Max Tool Calls Per Turn (0 = unlimited)</label>
-        <input class="input" type="number" id="cfgToolLimit" value="{{ config.budgets.max_tool_calls_per_turn }}" />
-
-        <button class="btn btn-primary" style="margin-top:14px;" onclick="saveFeatures()">Save Feature Flags</button>
+      <div class="settings-row">
+        <span>Include model thoughts in Task Activity</span>
+        <label class="switch">
+          <input type="checkbox" id="cfgIncludeThoughts" {% if config.llm.thinking.include_thoughts %}checked{% endif %} />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-actions-end">
+        <button class="btn btn-primary btn-pill btn-sm" onclick="saveModels()">Save</button>
       </div>
     </div>
+
+    <!-- Swarm -->
+    <div class="settings-card">
+      <div class="settings-card-title">Swarm</div>
+      <div class="settings-card-sub">The /swarm directive splits a task into sub-tasks worked on by parallel agents</div>
+      <div class="settings-row">
+        <span>Enable swarm</span>
+        <label class="switch">
+          <input type="checkbox" id="fSwarm" {% if config.features.swarm.enabled %}checked{% endif %} onchange="saveSwarm()" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <span>Max parallel swarm agents</span>
+        <div class="settings-row-controls">
+          <input class="settings-num-input" type="number" id="fSwarmMax" value="{{ config.features.swarm.max_parallel_agents }}" min="1" max="100" />
+          <button class="btn btn-primary btn-pill btn-sm" onclick="saveSwarm()">Save</button>
+        </div>
+      </div>
+      <div class="settings-note">
+        The model decides how many agents a swarm needs; at most this many run at once and the rest start as others finish. When swarm is off, /swarm is hidden and requests run normally. Applies to new runs; reverts to the configured value on restart.
+      </div>
+    </div>
+
+    <!-- Workflow -->
+    <div class="settings-card">
+      <div class="settings-card-title">Workflow</div>
+      <div class="settings-card-sub">The /workflow directive runs a task as stages of agents that build on each other</div>
+      <div class="settings-row">
+        <span>Enable workflow</span>
+        <label class="switch">
+          <input type="checkbox" id="fWorkflow" {% if config.features.workflow.enabled %}checked{% endif %} onchange="saveWorkflow()" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <span>Max parallel agents per stage</span>
+        <div class="settings-row-controls">
+          <input class="settings-num-input" type="number" id="fWorkflowMax" value="{{ config.features.workflow.max_parallel_agents }}" min="1" max="100" />
+          <button class="btn btn-primary btn-pill btn-sm" onclick="saveWorkflow()">Save</button>
+        </div>
+      </div>
+      <div class="settings-note">
+        The model plans the stages and steps; stages run in order, every step gets the results of earlier stages, and at most this many steps of a stage run at once. When workflow is off, /workflow is hidden and requests run normally. Applies to new runs; reverts to the configured value on restart.
+      </div>
+    </div>
+
+    <!-- Clarifying questions -->
+    <div class="settings-card">
+      <div class="settings-card-title">Clarifying questions</div>
+      <div class="settings-card-sub">Lets the assistant ask one multiple-choice question when a request is ambiguous</div>
+      <div class="settings-row">
+        <span>Enable clarifying questions</span>
+        <label class="switch">
+          <input type="checkbox" id="fClarify" {% if config.features.clarify.enabled %}checked{% endif %} onchange="saveClarify()" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-note">
+        The question ends the assistant's turn and shows one button per answer; the answer you click (or type) is sent as your next message. When off, the assistant makes a reasonable assumption instead. Reverts to the configured value on restart.
+      </div>
+    </div>
+
+    <!-- Goal -->
+    <div class="settings-card">
+      <div class="settings-card-title">Goal</div>
+      <div class="settings-card-sub">The /goal directive works on a task until its success criteria are checked and met</div>
+      <div class="settings-row">
+        <span>Enable goal</span>
+        <label class="switch">
+          <input type="checkbox" id="fGoal" {% if config.features.goal.enabled %}checked{% endif %} onchange="saveGoal()" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <span>Require plan approval</span>
+        <label class="switch">
+          <input type="checkbox" id="fGoalApproval" {% if config.features.goal.require_approval %}checked{% endif %} onchange="saveGoal()" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <span>Max revision rounds</span>
+        <div class="settings-row-controls">
+          <input class="settings-num-input" type="number" id="fGoalRounds" value="{{ config.features.goal.max_rounds }}" min="1" max="10" />
+          <button class="btn btn-primary btn-pill btn-sm" onclick="saveGoal()">Save</button>
+        </div>
+      </div>
+      <div class="settings-note">
+        The request becomes a checklist of success criteria (or write your own after a "Done when:" line, one per bullet). With plan approval on, a drafted plan is shown first and nothing runs until you approve it; reply with changes to revise it. Your own "Done when:" criteria start straight away. A reviewer checks the answer against each one and sends unmet criteria back for up to this many revisions; each round uses more model calls. When goal is off, /goal is hidden and requests run normally. Reverts to the configured value on restart.
+      </div>
+    </div>
+
+    <!-- Expert -->
+    <div class="settings-card">
+      <div class="settings-card-title">Expert</div>
+      <div class="settings-card-sub">The /expert directive hands a task to one specialist agent</div>
+      <div class="settings-row">
+        <span>Enable expert</span>
+        <label class="switch">
+          <input type="checkbox" id="fExpert" {% if config.features.expert.enabled %}checked{% endif %} onchange="saveExpert()" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-note">
+        Name the role, e.g. "/expert sanctions compliance reviewer: review this file", or leave it out and the assistant picks one. When expert is off, /expert is hidden and requests run normally. Reverts to the configured value on restart.
+      </div>
+    </div>
+
+    <!-- Context compaction -->
+    <div class="settings-card">
+      <div class="settings-card-title">Context compaction</div>
+      <div class="settings-card-sub">Older conversation history is replaced by an AI summary so long chats fit the model's context</div>
+      <div class="settings-row">
+        <span>Enable compaction</span>
+        <label class="switch">
+          <input type="checkbox" id="fCompact" {% if config.features.compaction.enabled %}checked{% endif %} onchange="saveCompaction()" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <span>Summarize every N user turns</span>
+        <input class="settings-num-input" type="number" id="cInterval" value="{{ config.features.compaction.summarize_every_n_turns }}" min="1" />
+      </div>
+      <div class="settings-row">
+        <span>Turns of overlap between summaries</span>
+        <input class="settings-num-input" type="number" id="cOverlap" value="{{ config.features.compaction.overlap_turns }}" min="0" />
+      </div>
+      <div class="settings-row">
+        <span>Summarize when the prompt reaches (tokens)</span>
+        <input class="settings-num-input" type="number" id="cTokens" value="{{ config.features.compaction.token_threshold }}" min="1000" />
+      </div>
+      <div class="settings-row">
+        <span>Recent events kept verbatim</span>
+        <input class="settings-num-input" type="number" id="cRecent" value="{{ config.features.compaction.recent_events_verbatim }}" min="2" />
+      </div>
+      <div class="settings-note">
+        Summaries are made after every N user turns, and right away when a prompt grows past the token limit. Applies to new runs; reverts to the configured value on restart.
+      </div>
+      <div class="settings-actions-end">
+        <button class="btn btn-primary btn-pill btn-sm" onclick="saveCompaction()">Save</button>
+      </div>
+    </div>
+
+    <!-- Budgets & Limits -->
+    <div class="settings-card">
+      <div class="settings-card-title">Budgets &amp; Limits</div>
+      <div class="settings-card-sub">Resource limits for agent execution</div>
+      <div class="settings-row">
+        <span>Max Agents</span>
+        <input class="settings-num-input" type="number" id="bMaxAgents" value="{{ config.budgets.max_agents }}" min="1" />
+      </div>
+      <div class="settings-row">
+        <span>Max Depth</span>
+        <input class="settings-num-input" type="number" id="bMaxDepth" value="{{ config.budgets.max_depth }}" min="1" />
+      </div>
+      <div class="settings-row">
+        <span>Max Tokens / Run</span>
+        <input class="settings-num-input" type="number" id="bMaxTokens" value="{{ config.budgets.max_tokens_per_run }}" min="1000" />
+      </div>
+      <div class="settings-row">
+        <span>Max Cost / Run (USD)</span>
+        <input class="settings-num-input" type="number" step="0.1" id="bMaxCost" value="{{ config.budgets.max_cost_per_run_usd }}" min="0.1" />
+      </div>
+      <div class="settings-row">
+        <span>Max Tool Calls / Turn (0 = unlimited)</span>
+        <input class="settings-num-input" type="number" id="cfgToolLimit" value="{{ config.budgets.max_tool_calls_per_turn }}" min="0" />
+      </div>
+      <div class="settings-row">
+        <span>HITL confirmation for sensitive tools</span>
+        <label class="switch">
+          <input type="checkbox" id="fHitl" {% if config.features.hitl.enabled %}checked{% endif %} />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="settings-actions-end">
+        <button class="btn btn-primary btn-pill btn-sm" onclick="saveBudgets()">Save</button>
+      </div>
+    </div>
+
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-async function saveApiKey() {
-  const api_key = document.getElementById("apiKeyInput").value;
-  const persist_env = document.getElementById("persistEnv").checked;
-  const res = await fetch("/api/config/api-key", {
+async function postJson(url, body) {
+  const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ api_key, persist_env }),
+    body: JSON.stringify(body),
   });
-  const data = await res.json();
-  if (data.api_key_configured) {
-    alert("Gemini API key saved!");
-    location.reload();
-  } else {
-    alert(data.error || "Failed to save key.");
-  }
+  return res.json();
 }
+
+async function saveApiKey() {
+  const data = await postJson("/api/config/api-key", {
+    api_key: document.getElementById("apiKeyInput").value,
+    persist_env: document.getElementById("persistEnv").checked,
+  });
+  if (data.api_key_configured) location.reload();
+  else alert(data.error || "Failed to save key.");
+}
+
 async function saveModels() {
-  await fetch("/api/config/model", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: document.getElementById("cfgModel").value }),
-  });
-  await fetch("/api/config/worker", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: document.getElementById("cfgWorkerModel").value }),
-  });
-  await fetch("/api/config/thinking", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+  await Promise.all([
+    postJson("/api/config/model", { model: document.getElementById("cfgModel").value }),
+    postJson("/api/config/worker", { model: document.getElementById("cfgWorkerModel").value }),
+    postJson("/api/config/thinking", {
       level: document.getElementById("cfgThinkLevel").value,
       include_thoughts: document.getElementById("cfgIncludeThoughts").checked,
     }),
-  });
-  alert("Model settings applied!");
+  ]);
   location.reload();
 }
-async function saveFeatures() {
-  await fetch("/api/config/features", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      swarm: { enabled: document.getElementById("fSwarm").checked },
-      workflow: { enabled: document.getElementById("fWorkflow").checked },
-      expert: { enabled: document.getElementById("fExpert").checked },
-      goal: { enabled: document.getElementById("fGoal").checked },
-      clarify: { enabled: document.getElementById("fClarify").checked },
-      hitl: { enabled: document.getElementById("fHitl").checked },
-      compaction: { enabled: document.getElementById("fCompact").checked },
-      budgets: { max_tool_calls_per_turn: Number(document.getElementById("cfgToolLimit").value) },
-    }),
+
+function saveSwarm() {
+  return postJson("/api/config/swarm", {
+    enabled: document.getElementById("fSwarm").checked,
+    max_parallel_agents: Number(document.getElementById("fSwarmMax").value),
   });
-  alert("Feature flags and budgets saved!");
+}
+
+function saveWorkflow() {
+  return postJson("/api/config/workflow", {
+    enabled: document.getElementById("fWorkflow").checked,
+    max_parallel_agents: Number(document.getElementById("fWorkflowMax").value),
+  });
+}
+
+function saveClarify() {
+  return postJson("/api/config/clarify", {
+    enabled: document.getElementById("fClarify").checked,
+  });
+}
+
+function saveGoal() {
+  return postJson("/api/config/goal", {
+    enabled: document.getElementById("fGoal").checked,
+    require_approval: document.getElementById("fGoalApproval").checked,
+    max_rounds: Number(document.getElementById("fGoalRounds").value),
+  });
+}
+
+function saveExpert() {
+  return postJson("/api/config/expert", {
+    enabled: document.getElementById("fExpert").checked,
+  });
+}
+
+function saveCompaction() {
+  return postJson("/api/config/compaction", {
+    enabled: document.getElementById("fCompact").checked,
+    summarize_every_n_turns: Number(document.getElementById("cInterval").value),
+    overlap_turns: Number(document.getElementById("cOverlap").value),
+    token_threshold: Number(document.getElementById("cTokens").value),
+    recent_events_verbatim: Number(document.getElementById("cRecent").value),
+  });
+}
+
+async function saveBudgets() {
+  await postJson("/api/config/features", {
+    hitl: { enabled: document.getElementById("fHitl").checked },
+    budgets: {
+      max_agents: Number(document.getElementById("bMaxAgents").value),
+      max_depth: Number(document.getElementById("bMaxDepth").value),
+      max_tokens_per_run: Number(document.getElementById("bMaxTokens").value),
+      max_cost_per_run_usd: Number(document.getElementById("bMaxCost").value),
+      max_tool_calls_per_turn: Number(document.getElementById("cfgToolLimit").value),
+    },
+  });
+  alert("Budgets & limits saved!");
 }
 </script>
 {% endblock %}

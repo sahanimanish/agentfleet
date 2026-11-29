@@ -90,8 +90,12 @@ class ClarifyConfig(BaseModel):
 
 class CompactionConfig(BaseModel):
     enabled: bool = True
+    summarize_every_n_turns: int = 5
+    overlap_turns: int = 1
+    token_threshold: int = 200_000
+    recent_events_verbatim: int = 20
     max_history_events: int = 40
-    keep_recent_events: int = 12
+    keep_recent_events: int = 20
 
 
 class SwarmConfig(BaseModel):

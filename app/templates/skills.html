@@ -1,68 +1,96 @@
 {% extends "base.html" %}
 {% block title_suffix %} — Skills{% endblock %}
-{% block topbar_title %}Skills{% endblock %}
+{% block topbar_title %}
+  <span>Skills</span>
+  <span class="pill" id="topSkillCount">{{ skill_count }}</span>
+{% endblock %}
+{% block topbar_actions %}
+  <input type="file" id="skillFile" accept=".zip,.md,.py" hidden onchange="uploadSkill()" />
+  <button class="btn btn-primary btn-pill" onclick="document.getElementById('skillFile').click()">+ Upload Skill</button>
+{% endblock %}
 
 {% block content %}
 <div class="page-container">
-  <div class="page-inner">
-    <div class="page-header">
-      <h1>Dynamic Skills</h1>
-      <div>
-        <input type="file" id="skillFile" accept=".zip,.md,.py" hidden onchange="uploadSkill()" />
-        <button class="btn btn-primary" onclick="document.getElementById('skillFile').click()">+ Upload Skill (.zip / .md / .py)</button>
-      </div>
+  <div class="page-inner" style="max-width:1280px;">
+    <div class="fleet-grid" id="skillsGrid"></div>
+  </div>
+</div>
+
+<!-- Skill Instructions Modal -->
+<div class="modal-backdrop" id="skillModal">
+  <div class="modal-card" style="max-width:720px;">
+    <div class="modal-header">
+      <h3 id="skillModalTitle">Skill</h3>
+      <button class="icon-btn" style="color:#475569;" onclick="document.getElementById('skillModal').classList.remove('open')">✕</button>
     </div>
-    <div id="skillsList"></div>
+    <div id="skillModalFiles" style="font-size:12px; color:#64748b; margin-bottom:10px;"></div>
+    <pre id="skillModalBody" style="background:#f8fafc; border:1px solid var(--border); padding:14px; border-radius:10px; font-size:12.5px; white-space:pre-wrap; overflow:auto; max-height:60vh;"></pre>
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+function escapeHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 async function loadSkills() {
   const res = await fetch("/api/skills");
   const data = await res.json();
   const items = data.skills || [];
   document.getElementById("navSkillCount").textContent = items.length;
-  const root = document.getElementById("skillsList");
-  root.innerHTML = items.map(s => `
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <div>
-          <strong>${s.name}</strong>
-          <span class="badge ${s.enabled ? 'green' : ''}">${s.enabled ? 'Enabled' : 'Disabled'}</span>
-          <div style="font-size:13px; color:#64748b; margin-top:4px;">${s.description}</div>
-          <div style="font-size:12px; color:#94a3b8; margin-top:4px;">Files: ${(s.files || []).join(", ")}</div>
+  document.getElementById("topSkillCount").textContent = items.length;
+
+  const grid = document.getElementById("skillsGrid");
+  grid.innerHTML = items.map(s => `
+    <div class="fleet-card">
+      <div>
+        <div class="fleet-card-top">
+          <span class="fleet-card-icon">🔗</span>
+          <label class="switch" title="${s.enabled ? 'Enabled' : 'Disabled'}">
+            <input type="checkbox" ${s.enabled ? "checked" : ""} onchange="toggleSkill('${escapeHtml(s.name)}', this.checked)" />
+            <span class="switch-slider"></span>
+          </label>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn btn-sm" onclick="viewSkill('${s.name}')">Inspect</button>
-          <button class="btn btn-sm" onclick="toggleSkill('${s.name}', ${!s.enabled})">${s.enabled ? 'Disable' : 'Enable'}</button>
-        </div>
+        <div class="fleet-card-title">${escapeHtml(s.name)}</div>
+        <div class="fleet-card-desc">${escapeHtml(s.description)}</div>
       </div>
-      <div id="skill-detail-${s.name}" style="display:none; margin-top:12px;"></div>
+      <div class="pill-row" style="margin-top:8px;">
+        <button class="pill" style="cursor:pointer;" onclick="viewSkill('${escapeHtml(s.name)}')">Has Instructions</button>
+        <span class="pill">${escapeHtml(s.name)}</span>
+      </div>
     </div>
   `).join("");
 }
+
 async function viewSkill(name) {
-  const el = document.getElementById(`skill-detail-${name}`);
-  if (el.style.display === "block") { el.style.display = "none"; return; }
   const res = await fetch(`/api/skill/${encodeURIComponent(name)}`);
   const data = await res.json();
-  el.innerHTML = `<pre style="background:#f8fafc; padding:12px; border-radius:8px; font-size:12px; white-space:pre-wrap;">${data.skill?.instructions || ""}</pre>`;
-  el.style.display = "block";
+  const sk = data.skill || {};
+  document.getElementById("skillModalTitle").textContent = sk.name || name;
+  document.getElementById("skillModalFiles").textContent = "Files: " + (sk.files || []).join(", ");
+  document.getElementById("skillModalBody").textContent = sk.instructions || "";
+  document.getElementById("skillModal").classList.add("open");
 }
+
 async function toggleSkill(name, enabled) {
-  await fetch(`/api/skill/${encodeURIComponent(name)}/toggle`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({enabled}) });
-  loadSkills();
+  await fetch(`/api/skill/${encodeURIComponent(name)}/toggle`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
 }
+
 async function uploadSkill() {
   const f = document.getElementById("skillFile").files[0];
   if (!f) return;
   const form = new FormData();
   form.append("file", f);
-  await fetch("/api/skills/upload", { method:"POST", body: form });
+  await fetch("/api/skills/upload", { method: "POST", body: form });
   loadSkills();
 }
+
 loadSkills();
 </script>
 {% endblock %}
