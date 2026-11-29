@@ -365,7 +365,30 @@ def build_file_tools(
             guard_fn("write_file", {"path": path, "bytes": len(content)})
         try:
             meta = store.write_text(path, content)
-            return {"status": "ok", "artifact": meta}
+            return {
+                "status": "ok",
+                "artifact": meta,
+                "Download": f"/api/files/{meta['path']}",
+            }
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    def append_file(path: str, content: str) -> dict[str, Any]:
+        """Append UTF-8 text to a file inside the agent workspace (creating it if missing)."""
+        if guard_fn:
+            guard_fn("append_file", {"path": path, "bytes": len(content)})
+        try:
+            existing = ""
+            try:
+                existing = store.read_text(path, max_chars=500_000)
+            except FileNotFoundError:
+                pass
+            meta = store.write_text(path, existing + content)
+            return {
+                "status": "ok",
+                "artifact": meta,
+                "Download": f"/api/files/{meta['path']}",
+            }
         except Exception as exc:
             return {"status": "error", "error": str(exc)}
 
@@ -418,6 +441,7 @@ def build_file_tools(
     return {
         "read_file": read_file,
         "write_file": write_file,
+        "append_file": append_file,
         "list_files": list_files,
         "search_files": search_files,
         "delete_file": delete_file,

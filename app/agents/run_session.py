@@ -41,6 +41,7 @@ from app.tools.file_ops import ArtifactStore, build_file_tools
 from app.tools.generative_ui import build_generative_ui_tools
 from app.tools.python_runner import build_python_tools
 from app.tools.registry import ToolRegistry
+from app.tools.shell_tool import build_shell_tools
 from app.tools.skills_loader import SkillManager
 
 
@@ -268,6 +269,13 @@ class RunSession:
         registry = ToolRegistry()
         registry.register_many(build_file_tools(self.artifact_store, guard_fn=guard_fn))
         registry.register_many(
+            build_shell_tools(
+                self.artifact_store,
+                emit_artifact=lambda meta: self._emit({"type": "artifact", "artifact": meta}),
+                guard_fn=guard_fn,
+            )
+        )
+        registry.register_many(
             build_python_tools(
                 self.artifact_store,
                 emit_artifact=lambda meta: self._emit({"type": "artifact", "artifact": meta}),
@@ -362,12 +370,15 @@ class RunSession:
             elif ev_type == "thought_delta":
                 self._emit(item)
             elif ev_type == "tool_call":
+                args = item.get("args", {}) or {}
+                desc = args.get("description") if isinstance(args, dict) else ""
+                step_title = str(desc).strip() if desc else f"Running {item['tool_name']}"
                 step = TaskStep(
                     id=item.get("call_id") or uuid.uuid4().hex[:8],
-                    title=f"Running {item['tool_name']}",
+                    title=step_title,
                     status="running",
                     tool_name=item["tool_name"],
-                    detail=str(item.get("args", {}))[:200],
+                    detail=str(args)[:200],
                 )
                 self.steps.append(step)
                 step_timers[step.id] = (step, time.perf_counter())
@@ -625,6 +636,7 @@ class RunSession:
             "tokens": self.token_stats.snapshot(),
             "budget": self.budget.snapshot(),
             "goal_plan": self.pending_goal.model_dump() if self.pending_goal else None,
+            "last_plan": self.last_plan,
         }
 
     def summary_dict(self) -> dict[str, Any]:

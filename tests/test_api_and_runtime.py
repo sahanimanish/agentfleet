@@ -220,7 +220,9 @@ def test_task_stream_and_session_lifecycle(client, monkeypatch):
 
 
 def test_execute_python_workspace_and_artifact_serving(client, tmp_config: AppConfig):
+    from app.tools.document_extract import extract_text
     from app.tools.python_runner import build_python_tools
+    from app.tools.shell_tool import build_shell_tools
 
     orch = client.application.extensions["orchestrator"]
     emitted: list[dict] = []
@@ -229,22 +231,40 @@ def test_execute_python_workspace_and_artifact_serving(client, tmp_config: AppCo
         emit_artifact=lambda m: emitted.append(m),
     )
     res = py_tools["execute_python"](
+        "Create a workspace report file",
         "from pathlib import Path\n"
-        "Path('outputs/report.txt').write_text('hello from workspace', encoding='utf-8')\n"
-        "print('generated ok')\n"
+        "Path('outputs/report.txt').write_text('hello from world', encoding='utf-8')\n"
+        "print('generated ok')\n",
     )
     assert res["status"] == "ok"
+    assert res["script_id"].startswith("py_")
     assert "generated ok" in res["stdout"]
     assert "outputs/report.txt" in res["artifacts_written"]
     assert len(emitted) == 1
     assert emitted[0]["serve_url"] == "/api/files/outputs/report.txt"
 
+    # Test fix_python patching via script_id
+    fix_res = py_tools["fix_python"](
+        "Update greeting in workspace report",
+        res["script_id"],
+        [{"old": "hello from world", "new": "hello from workspace"}],
+    )
+    assert fix_res["status"] == "ok"
+    assert extract_text("outputs/report.txt", orch.workspace_path) == "hello from workspace"
+
     served = client.get("/api/files/outputs/report.txt")
     assert served.status_code == 200
     assert served.get_data(as_text=True) == "hello from workspace"
 
+    # Test run_shell inside workspace
+    sh_tools = build_shell_tools(orch.artifact_store)
+    sh_res = sh_tools["run_shell"]("Check workspace files", "echo shell_ok")
+    assert sh_res["status"] == "ok"
+    assert "shell_ok" in sh_res["stdout"]
+
 
 def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
+    from app.agents.coordinator import _filter_out_agent_attached_toolsets
     from app.agents.dynamic import (
         create_and_run_agent_tool,
         readable_agent_name,
@@ -252,6 +272,7 @@ def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
         worker_model_choice,
     )
     from app.agents.template_loader import resolve_tools_for_template
+    from app.agents.workflow import run_workflow_tool
 
     orch = client.application.extensions["orchestrator"]
     session = orch.get_or_create_session("tool_check_sess")
@@ -260,12 +281,33 @@ def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
         getattr(t, "name", getattr(t, "__name__", str(t)))
         for t in session._coordinator.tools
     ]
+    assert "run_coder_agent" in tool_names
+    assert "run_researcher_agent" in tool_names
     assert "create_and_run_agent" in tool_names
     assert "run_swarm" in tool_names
+    assert "run_workflow" in tool_names
     assert "execute_python" in tool_names
+    assert "fix_python" in tool_names
+    assert "run_shell" in tool_names
     assert "render_inline_html" in tool_names
     assert getattr(create_and_run_agent_tool, "_is_delegation", False) is True
     assert getattr(run_swarm_tool, "_is_delegation", False) is True
+    assert getattr(run_workflow_tool, "_is_delegation", False) is True
+
+    # Verify MCP toolset isolation for sub-agent-attached MCP servers
+    class _DummyToolset:
+        def __init__(self, name: str):
+            self.name = name
+
+    orch.mcp_manager.add_or_update_server({"name": "sub_only_mcp", "transport": "stdio", "command": "echo"})
+    orch.mcp_manager.add_or_update_server({"name": "shared_mcp", "transport": "stdio", "command": "echo"})
+    orch.mcp_manager.set_agent_mcp("coder", ["sub_only_mcp"])
+    filtered = _filter_out_agent_attached_toolsets(
+        [_DummyToolset("sub_only_mcp"), _DummyToolset("shared_mcp")],
+        mcp_manager=orch.mcp_manager,
+        template_names=["coder", "researcher"],
+    )
+    assert [t.name for t in filtered] == ["shared_mcp"]
 
     # Verify readable_agent_name deduplication & identifier safety
     taken: set[str] = set()
@@ -280,7 +322,7 @@ def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
 
     # Verify template-style tool resolution (None -> no tools, categories -> expanded tools)
     assert resolve_tools_for_template(None, session.tool_registry) == []
-    resolved = resolve_tools_for_template(["file_ops", "code_execution"], session.tool_registry)
+    resolved = resolve_tools_for_template(["file_ops", "code_execution", "shell"], session.tool_registry)
     resolved_names = {fn.__name__ for fn in resolved}
-    assert {"read_file", "write_file", "execute_python"}.issubset(resolved_names)
+    assert {"read_file", "write_file", "append_file", "execute_python", "fix_python", "run_shell"}.issubset(resolved_names)
 

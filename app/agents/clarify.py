@@ -7,6 +7,14 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from google.adk.tools import FunctionTool
+
+MAX_QUESTIONS = 3
+MAX_QUESTION_CHARS = 280
+MIN_OPTIONS = 2
+MAX_OPTIONS = 5
+MAX_OPTION_CHARS = 80
+
 
 @dataclass
 class ClarifyPrompt:
@@ -45,8 +53,8 @@ class ClarifyManager:
         item = ClarifyPrompt(
             question_id=uuid.uuid4().hex[:12],
             session_id=session_id,
-            question=question,
-            options=options or [],
+            question=question[:MAX_QUESTION_CHARS],
+            options=[o[:MAX_OPTION_CHARS] for o in (options or [])[:MAX_OPTIONS]],
         )
         with self._lock:
             self._pending[item.question_id] = item
@@ -74,3 +82,28 @@ class ClarifyManager:
         if session_id:
             items = [i for i in items if i.session_id == session_id]
         return [i.to_dict() for i in items]
+
+
+def ask_user(question: str, options: list[str] | None = None) -> str:
+    """Ask the user a clarifying question and wait for their reply.
+
+    Args:
+        question: Crisp question (under 280 chars).
+        options: Optional list of 2 to 5 concise answer choices.
+    """
+    from app.agents.run_session import get_active_session
+
+    session = get_active_session()
+    if session is None:
+        return "No active session; proceed with best reasonable assumption."
+    if not session.config.features.clarify.enabled:
+        return "Clarification is disabled; proceed with best reasonable assumption."
+    return session.clarify_manager.ask(
+        session.session_id,
+        question,
+        options=options,
+        notify_cb=lambda payload: session.emit_progress("clarify", question, payload),
+    )
+
+
+ask_user_tool = FunctionTool(ask_user)

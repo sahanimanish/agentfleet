@@ -143,9 +143,17 @@ class AgentTemplateLoader:
 
 
 TOOL_CATEGORY_MAP: dict[str, list[str]] = {
-    "file_ops": ["read_file", "write_file", "list_files", "search_files", "delete_file"],
-    "code_execution": ["execute_python"],
-    "python": ["execute_python"],
+    "file_ops": [
+        "read_file",
+        "write_file",
+        "append_file",
+        "list_files",
+        "search_files",
+        "delete_file",
+    ],
+    "shell": ["run_shell"],
+    "code_execution": ["execute_python", "fix_python"],
+    "python": ["execute_python", "fix_python"],
     "generative_ui": ["render_inline_html"],
     "visual": ["render_inline_html"],
 }

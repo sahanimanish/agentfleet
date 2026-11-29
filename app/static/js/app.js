@@ -35,14 +35,50 @@
 
   function renderMarkdownBasic(md) {
     let html = escapeHtml(md);
+    html = html.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, "<pre><code>$2</code></pre>");
     html = html.replace(/```([\s\S]*?)```/g, "<pre><code>$1</code></pre>");
     html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
     html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     html = html.replace(/^### (.+)$/gm, "<h4>$1</h4>");
     html = html.replace(/^## (.+)$/gm, "<h3>$1</h3>");
     html = html.replace(/^# (.+)$/gm, "<h2>$1</h2>");
     html = html.replace(/\n/g, "<br/>");
     return html;
+  }
+
+  function renderRichMarkdownWithInlineHtml(container, mdText) {
+    container.innerHTML = "";
+    const parts = String(mdText || "").split(/(```html\s*\n[\s\S]*?```)/gi);
+    for (const part of parts) {
+      const m = part.match(/^```html\s*\n([\s\S]*?)```$/i);
+      if (m) {
+        const rawHtml = m[1];
+        const wrap = document.createElement("div");
+        wrap.style.position = "relative";
+        wrap.style.margin = "10px 0";
+
+        const host = document.createElement("div");
+        host.className = "inline-html-view";
+        host.innerHTML = rawHtml;
+        host.querySelectorAll("button[data-prompt]").forEach((btn) => {
+          btn.classList.add("btn", "btn-sm");
+          btn.style.margin = "4px 6px 4px 0";
+          btn.addEventListener("click", () => sendTask(btn.getAttribute("data-prompt")));
+        });
+        host.querySelectorAll("script").forEach((oldScript) => {
+          const s = document.createElement("script");
+          s.textContent = oldScript.textContent;
+          oldScript.replaceWith(s);
+        });
+        wrap.appendChild(host);
+        container.appendChild(wrap);
+      } else if (part.trim()) {
+        const span = document.createElement("div");
+        span.innerHTML = renderMarkdownBasic(part);
+        container.appendChild(span);
+      }
+    }
   }
 
   function scrollToBottom() {
@@ -189,7 +225,7 @@
       },
       setText(full) {
         accumulatedText = full;
-        answerEl.innerHTML = renderMarkdownBasic(full);
+        renderRichMarkdownWithInlineHtml(answerEl, full);
         scrollToBottom();
       },
       addWidget(widget) {
@@ -351,9 +387,33 @@
             turn.markActivityComplete((res.steps || []).length);
             if (res.answer && !sawPartialText) {
               turn.setText(res.answer);
+            } else if (res.answer) {
+              turn.setText(res.answer);
             }
             if (res.artifacts) {
               turn.renderArtifacts(res.artifacts);
+            }
+            if (res.last_plan) {
+              const box = turn.showInteractiveBanner(`
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span><strong>${escapeHtml(res.last_plan.kind || "workflow")} complete</strong></span>
+                  <button class="btn btn-sm btn-primary save-tpl-btn">Save as template</button>
+                </div>
+              `);
+              box.querySelector(".save-tpl-btn").onclick = async () => {
+                const name = prompt("Template name:");
+                if (!name) return;
+                await fetch("/api/workflow-templates", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    name,
+                    mode: res.last_plan.kind === "swarm" ? "swarm" : "workflow",
+                    goal: res.last_plan.goal || "",
+                  }),
+                });
+                alert("Saved to Workflows!");
+              };
             }
           }
         }

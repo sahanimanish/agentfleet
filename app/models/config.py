@@ -139,6 +139,10 @@ class FeaturesConfig(BaseModel):
     goal: GoalConfig = Field(default_factory=GoalConfig)
     hitl: HitlConfig = Field(default_factory=HitlConfig)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
+    code_execution: bool = True
+    mcp: bool = True
+    rest: bool = False
+    shell: bool = True
 
 
 class PathsConfig(BaseModel):
@@ -178,6 +182,18 @@ class AppConfig(BaseModel):
     @property
     def swarm(self) -> SwarmConfig:
         return self.features.swarm
+
+    @property
+    def workflow(self) -> WorkflowConfig:
+        return self.features.workflow
+
+    @property
+    def clarify(self) -> ClarifyConfig:
+        return self.features.clarify
+
+    @property
+    def thinking(self) -> ThinkingConfig:
+        return self.llm.thinking
 
     def bump_version(self) -> int:
         """Increment version so RunSessions detect coordinator-relevant changes."""
