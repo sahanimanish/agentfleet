@@ -2,28 +2,40 @@
 {% block title_suffix %} — Skills{% endblock %}
 {% block topbar_title %}
   <span>Skills</span>
-  <span class="pill" id="topSkillCount">{{ skill_count }}</span>
+  <span class="pill tabular" id="topSkillCount">{{ skill_count }}</span>
 {% endblock %}
 {% block topbar_actions %}
   <input type="file" id="skillFile" accept=".zip,.md,.py" hidden onchange="uploadSkill()" />
-  <button class="btn btn-primary btn-pill" onclick="document.getElementById('skillFile').click()">+ Upload Skill</button>
+  <button class="btn btn-primary btn-pill" onclick="document.getElementById('skillFile').click()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Upload Skill
+  </button>
 {% endblock %}
 
 {% block content %}
 <div class="page-container">
   <div class="page-inner" style="max-width:1280px;">
+    <div class="toolbar-row">
+      <div class="page-subtitle">Modular SKILL.md playbooks and reference scripts dynamically exposed to the coordinator.</div>
+      <div class="search-input-wrap">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="input" id="skillSearch" placeholder="Filter skills..." oninput="renderSkills()" />
+      </div>
+    </div>
     <div class="fleet-grid" id="skillsGrid"></div>
   </div>
 </div>
 
 <!-- Skill Instructions Modal -->
 <div class="modal-backdrop" id="skillModal">
-  <div class="modal-card" style="max-width:720px;">
+  <div class="modal-card" style="max-width:740px;">
     <div class="modal-header">
-      <h3 id="skillModalTitle">Skill</h3>
-      <button class="icon-btn" style="color:#475569;" onclick="document.getElementById('skillModal').classList.remove('open')">✕</button>
+      <h3 id="skillModalTitle" class="mono">Skill</h3>
+      <button class="icon-btn light" onclick="document.getElementById('skillModal').classList.remove('open')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
-    <div id="skillModalFiles" style="font-size:12px; color:#64748b; margin-bottom:10px;"></div>
+    <div id="skillModalFiles" class="mono" style="font-size:12px; color:var(--text-muted); margin-bottom:10px;"></div>
     <pre id="skillModalBody" style="background:#f8fafc; border:1px solid var(--border); padding:14px; border-radius:10px; font-size:12.5px; white-space:pre-wrap; overflow:auto; max-height:60vh;"></pre>
   </div>
 </div>
@@ -31,6 +43,7 @@
 
 {% block scripts %}
 <script>
+let allSkills = [];
 function escapeHtml(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -38,16 +51,27 @@ function escapeHtml(s) {
 async function loadSkills() {
   const res = await fetch("/api/skills");
   const data = await res.json();
-  const items = data.skills || [];
-  document.getElementById("navSkillCount").textContent = items.length;
-  document.getElementById("topSkillCount").textContent = items.length;
+  allSkills = data.skills || [];
+  document.getElementById("navSkillCount").textContent = allSkills.length;
+  document.getElementById("topSkillCount").textContent = allSkills.length;
+  renderSkills();
+}
 
+function renderSkills() {
+  const q = (document.getElementById("skillSearch").value || "").trim().toLowerCase();
+  const items = allSkills.filter(s => !q || s.name.toLowerCase().includes(q) || (s.description || "").toLowerCase().includes(q));
   const grid = document.getElementById("skillsGrid");
+  if (!items.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3>No matching skills</h3><p>Upload a .zip, .md, or .py skill package to get started.</p></div>`;
+    return;
+  }
   grid.innerHTML = items.map(s => `
     <div class="fleet-card">
       <div>
         <div class="fleet-card-top">
-          <span class="fleet-card-icon">🔗</span>
+          <span class="fleet-card-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </span>
           <label class="switch" title="${s.enabled ? 'Enabled' : 'Disabled'}">
             <input type="checkbox" ${s.enabled ? "checked" : ""} onchange="toggleSkill('${escapeHtml(s.name)}', this.checked)" />
             <span class="switch-slider"></span>
@@ -57,8 +81,8 @@ async function loadSkills() {
         <div class="fleet-card-desc">${escapeHtml(s.description)}</div>
       </div>
       <div class="pill-row" style="margin-top:8px;">
-        <button class="pill" style="cursor:pointer;" onclick="viewSkill('${escapeHtml(s.name)}')">Has Instructions</button>
-        <span class="pill">${escapeHtml(s.name)}</span>
+        <button class="pill soft-blue" style="cursor:pointer;" onclick="viewSkill('${escapeHtml(s.name)}')">Has Instructions</button>
+        <span class="pill mono">${escapeHtml(s.name)}</span>
       </div>
     </div>
   `).join("");
@@ -80,6 +104,7 @@ async function toggleSkill(name, enabled) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
   });
+  window.showToast?.(`${name} ${enabled ? "enabled" : "disabled"}`, "success");
 }
 
 async function uploadSkill() {
@@ -87,7 +112,9 @@ async function uploadSkill() {
   if (!f) return;
   const form = new FormData();
   form.append("file", f);
-  await fetch("/api/skills/upload", { method: "POST", body: form });
+  const res = await fetch("/api/skills/upload", { method: "POST", body: form });
+  if (res.ok) window.showToast?.("Skill uploaded", "success");
+  else window.showToast?.("Skill upload failed", "error");
   loadSkills();
 }
 

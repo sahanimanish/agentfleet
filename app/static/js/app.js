@@ -3,6 +3,9 @@
   let sessionId = urlParams.get("session_id") || localStorage.getItem("aff_session_id") || `sess_${Math.random().toString(36).slice(2, 10)}`;
   localStorage.setItem("aff_session_id", sessionId);
 
+  const sessionPill = document.getElementById("sessionPill");
+  if (sessionPill) sessionPill.textContent = sessionId;
+
   const chatMessages = document.getElementById("chatMessages");
   const welcomeView = document.getElementById("welcomeView");
   const chatScroll = document.getElementById("chatScroll");
@@ -13,13 +16,17 @@
   const slashMenu = document.getElementById("slashMenu");
   const newChatBtn = document.getElementById("newChatBtn");
 
-  // Preview Drawer
   const previewDrawer = document.getElementById("previewDrawer");
   const drawerFilename = document.getElementById("drawerFilename");
   const drawerVersionBadge = document.getElementById("drawerVersionBadge");
   const drawerDownloadBtn = document.getElementById("drawerDownloadBtn");
   const drawerContent = document.getElementById("drawerContent");
   const drawerCloseBtn = document.getElementById("drawerCloseBtn");
+
+  const SEND_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`;
+  const STOP_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
+  const EYE_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const DL_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
 
   let directives = [];
   let isStreaming = false;
@@ -55,8 +62,23 @@
       if (m) {
         const rawHtml = m[1];
         const wrap = document.createElement("div");
-        wrap.style.position = "relative";
-        wrap.style.margin = "10px 0";
+        wrap.className = "inline-html-wrap";
+
+        const tools = document.createElement("div");
+        tools.className = "inline-html-tools";
+        const copyBtn = document.createElement("button");
+        copyBtn.className = "btn btn-sm";
+        copyBtn.textContent = "Copy HTML";
+        copyBtn.onclick = () => {
+          navigator.clipboard?.writeText(rawHtml);
+          window.showToast?.("HTML copied to clipboard", "success");
+        };
+        const codeBtn = document.createElement("button");
+        codeBtn.className = "btn btn-sm";
+        codeBtn.textContent = "View Code";
+        tools.appendChild(codeBtn);
+        tools.appendChild(copyBtn);
+        wrap.appendChild(tools);
 
         const host = document.createElement("div");
         host.className = "inline-html-view";
@@ -71,7 +93,20 @@
           s.textContent = oldScript.textContent;
           oldScript.replaceWith(s);
         });
+
+        const codePre = document.createElement("pre");
+        codePre.style.display = "none";
+        codePre.innerHTML = `<code>${escapeHtml(rawHtml)}</code>`;
+
+        codeBtn.onclick = () => {
+          const showCode = codePre.style.display === "none";
+          codePre.style.display = showCode ? "block" : "none";
+          host.style.display = showCode ? "none" : "block";
+          codeBtn.textContent = showCode ? "View Preview" : "View Code";
+        };
+
         wrap.appendChild(host);
+        wrap.appendChild(codePre);
         container.appendChild(wrap);
       } else if (part.trim()) {
         const span = document.createElement("div");
@@ -105,18 +140,12 @@
           } else {
             const turn = createAssistantTurn();
             if (msg.steps && msg.steps.length) {
-              for (const st of msg.steps) {
-                turn.addStep(st);
-              }
+              for (const st of msg.steps) turn.addStep(st);
               turn.markActivityComplete(msg.steps.length);
             }
             turn.setText(msg.content || "");
-            if (msg.widgets) {
-              msg.widgets.forEach((w) => turn.addWidget(w));
-            }
-            if (msg.artifacts) {
-              turn.renderArtifacts(msg.artifacts);
-            }
+            if (msg.widgets) msg.widgets.forEach((w) => turn.addWidget(w));
+            if (msg.artifacts) turn.renderArtifacts(msg.artifacts);
           }
         }
         scrollToBottom();
@@ -144,9 +173,9 @@
           <div class="activity-header">
             <div class="activity-header-left">
               <span class="pulse-dot running"></span>
-              <span class="activity-title">Working on task...</span>
+              <span class="activity-title">Orchestrating task...</span>
             </div>
-            <span class="activity-count" style="color:#64748b;">0 steps ▾</span>
+            <span class="activity-count tabular" style="color:var(--text-muted); font-size:12px;">0 steps ▾</span>
           </div>
           <div class="activity-steps"></div>
         </div>
@@ -191,8 +220,8 @@
         const el = document.createElement("div");
         el.className = "activity-step";
         el.innerHTML = `
-          <span>⚡ ${escapeHtml(step.title || step.tool_name || "Step")}</span>
-          <span class="step-dur" style="color:#16a34a;">${step.duration_sec != null ? `${step.duration_sec}s ✓` : "..."}</span>
+          <span>${escapeHtml(step.title || step.tool_name || "Step")}</span>
+          <span class="step-dur tabular" style="color:var(--success); font-weight:600;">${step.duration_sec != null ? `${step.duration_sec}s ✓` : "running..."}</span>
         `;
         activitySteps.appendChild(el);
         stepNodes.set(step.id, el);
@@ -220,7 +249,7 @@
       },
       appendDelta(delta) {
         accumulatedText += delta;
-        answerEl.innerHTML = renderMarkdownBasic(accumulatedText);
+        renderRichMarkdownWithInlineHtml(answerEl, accumulatedText);
         scrollToBottom();
       },
       setText(full) {
@@ -251,19 +280,22 @@
         const sec = artifactsSlot.querySelector(".generated-files-section");
         for (const art of artifacts) {
           const isImg = art.category === "Image";
+          const isPdf = art.category === "PDF";
           const chip = document.createElement("div");
           chip.className = "file-chip-card";
           chip.innerHTML = `
             <div class="file-chip-left">
-              <div class="file-type-icon ${isImg ? "img" : ""}">${isImg ? "🖼" : "📄"}</div>
+              <div class="file-type-icon ${isImg ? "img" : (isPdf ? "" : "doc")}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              </div>
               <div>
-                <div class="file-chip-name">${escapeHtml(art.path)}</div>
+                <div class="file-chip-name mono">${escapeHtml(art.path)}</div>
                 <span class="file-chip-cat">${escapeHtml(art.category || "File")}</span>
               </div>
             </div>
             <div class="file-chip-actions">
-              <button class="circle-btn preview-btn" title="Preview">👁</button>
-              <a class="circle-btn primary" href="/api/files/${encodeURIComponent(art.path)}?download=1" download title="Download">⬇</a>
+              <button class="circle-btn preview-btn" title="Preview">${EYE_SVG}</button>
+              <a class="circle-btn primary" href="/api/files/${encodeURIComponent(art.path)}?download=1" download title="Download">${DL_SVG}</a>
             </div>
           `;
           chip.querySelector(".preview-btn").addEventListener("click", () => openPreviewDrawer(art.path));
@@ -286,8 +318,8 @@
     const trimmed = (taskText || "").trim();
     if (!trimmed || isStreaming) return;
     isStreaming = true;
-    sendBtn.textContent = "■";
-    sendBtn.title = "Cancel";
+    sendBtn.innerHTML = STOP_SVG;
+    sendBtn.title = "Cancel run";
 
     appendUserMessage(trimmed);
     const turn = createAssistantTurn();
@@ -337,7 +369,7 @@
             turn.addWidget(evData);
           } else if (evType === "artifact" && evData.artifact) {
             turn._liveArtifacts = turn._liveArtifacts || [];
-            turn._liveArtifacts = turn._liveArtifacts.filter(a => a.path !== evData.artifact.path);
+            turn._liveArtifacts = turn._liveArtifacts.filter((a) => a.path !== evData.artifact.path);
             turn._liveArtifacts.push(evData.artifact);
             turn.renderArtifacts(turn._liveArtifacts);
           } else if (evType === "hitl") {
@@ -351,13 +383,18 @@
             box.querySelector(".hitl-yes").onclick = () => fetch("/api/task/hitl", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ request_id: evData.request_id, approved: true }) });
             box.querySelector(".hitl-no").onclick = () => fetch("/api/task/hitl", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ request_id: evData.request_id, approved: false }) });
           } else if (evType === "clarify") {
+            const opts = (evData.options || []).map((o) => `<button class="btn btn-sm clarify-opt" data-opt="${escapeHtml(o)}">${escapeHtml(o)}</button>`).join("");
             const box = turn.showInteractiveBanner(`
               <div><strong>Clarifying Question:</strong> ${escapeHtml(evData.question)}</div>
+              ${opts ? `<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">${opts}</div>` : ""}
               <div style="margin-top:8px; display:flex; gap:8px;">
                 <input class="input clarify-ans" placeholder="Type your answer..." />
                 <button class="btn btn-sm btn-primary clarify-send">Reply</button>
               </div>
             `);
+            box.querySelectorAll(".clarify-opt").forEach((b) => {
+              b.onclick = () => fetch("/api/task/clarify", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ question_id: evData.question_id, answer: b.dataset.opt }) });
+            });
             box.querySelector(".clarify-send").onclick = () => {
               const ans = box.querySelector(".clarify-ans").value;
               fetch("/api/task/clarify", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ question_id: evData.question_id, answer: ans }) });
@@ -385,18 +422,12 @@
           } else if (evType === "done") {
             const res = evData.result || {};
             turn.markActivityComplete((res.steps || []).length);
-            if (res.answer && !sawPartialText) {
-              turn.setText(res.answer);
-            } else if (res.answer) {
-              turn.setText(res.answer);
-            }
-            if (res.artifacts) {
-              turn.renderArtifacts(res.artifacts);
-            }
+            if (res.answer) turn.setText(res.answer);
+            if (res.artifacts) turn.renderArtifacts(res.artifacts);
             if (res.last_plan) {
               const box = turn.showInteractiveBanner(`
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <span><strong>${escapeHtml(res.last_plan.kind || "workflow")} complete</strong></span>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                  <span><strong>${escapeHtml(res.last_plan.kind || "workflow")} complete</strong> — save for one-click reuse</span>
                   <button class="btn btn-sm btn-primary save-tpl-btn">Save as template</button>
                 </div>
               `);
@@ -412,7 +443,7 @@
                     goal: res.last_plan.goal || "",
                   }),
                 });
-                alert("Saved to Workflows!");
+                window.showToast?.("Saved to Workflows", "success");
               };
             }
           }
@@ -422,7 +453,7 @@
       turn.setText(`Request failed: ${err.message}`);
     } finally {
       isStreaming = false;
-      sendBtn.textContent = "➤";
+      sendBtn.innerHTML = SEND_SVG;
       sendBtn.title = "Send";
     }
   }
@@ -449,12 +480,12 @@
 
     if (tab === "preview") {
       if (d.kind === "pdf") {
-        drawerContent.innerHTML = `<iframe src="${d.url}" style="width:100%; height:100%; min-height:600px; border:none;"></iframe>`;
+        drawerContent.innerHTML = `<iframe src="${d.url}" style="width:100%; height:100%; min-height:600px; border:none; border-radius:8px;"></iframe>`;
       } else if (d.kind === "image") {
-        drawerContent.innerHTML = `<img src="${d.url}" style="max-width:100%; border-radius:8px;" />`;
+        drawerContent.innerHTML = `<img src="${d.url}" style="max-width:100%; border-radius:8px; border:1px solid var(--border);" />`;
       } else if (d.kind === "html") {
         const frame = document.createElement("iframe");
-        frame.style = "width:100%; height:100%; min-height:600px; border:none;";
+        frame.style = "width:100%; height:100%; min-height:600px; border:none; border-radius:8px;";
         frame.sandbox = "allow-scripts";
         frame.srcdoc = d.html || "";
         drawerContent.innerHTML = "";
@@ -464,12 +495,12 @@
       }
     } else if (tab === "details") {
       drawerContent.innerHTML = `
-        <div class="card">
-          <div><strong>Path:</strong> ${escapeHtml(meta.path)}</div>
-          <div><strong>Category:</strong> ${escapeHtml(meta.category)}</div>
-          <div><strong>Size:</strong> ${meta.size_bytes} bytes</div>
-          <div><strong>MIME:</strong> ${escapeHtml(meta.mime_type)}</div>
-          <div><strong>Modified:</strong> ${escapeHtml(meta.modified_at)}</div>
+        <div class="settings-card">
+          <div class="settings-row"><span>Path</span><span class="mono">${escapeHtml(meta.path)}</span></div>
+          <div class="settings-row"><span>Category</span><span class="pill">${escapeHtml(meta.category)}</span></div>
+          <div class="settings-row"><span>Size</span><span class="tabular">${meta.size_bytes} bytes</span></div>
+          <div class="settings-row"><span>MIME Type</span><span class="mono">${escapeHtml(meta.mime_type)}</span></div>
+          <div class="settings-row"><span>Modified</span><span class="tabular">${escapeHtml(meta.modified_at)}</span></div>
         </div>
       `;
     } else if (tab === "versions") {
@@ -477,12 +508,22 @@
       drawerContent.innerHTML = vers.map((v) => `
         <div class="file-chip-card">
           <div>
-            <strong>v${v.version}</strong> — ${escapeHtml(v.filename)}
-            <div style="font-size:11px; color:#64748b;">${escapeHtml(v.created_at)} (${v.size_bytes} B)</div>
+            <strong>v${v.version}</strong> — <span class="mono">${escapeHtml(v.filename)}</span>
+            <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(v.created_at)} (${v.size_bytes} B)</div>
           </div>
-          <button class="btn btn-sm restore-ver" data-ver="${v.version}">Restore</button>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm diff-ver" data-ver="${v.version}">Diff</button>
+            <button class="btn btn-sm btn-primary restore-ver" data-ver="${v.version}">Restore</button>
+          </div>
         </div>
-      `).join("") || "<p>No versions recorded yet.</p>";
+      `).join("") + `<div id="diffBox"></div>` || "<p>No versions recorded yet.</p>";
+      drawerContent.querySelectorAll(".diff-ver").forEach((btn) => {
+        btn.onclick = async () => {
+          const r = await fetch(`/api/artifacts/diff/${encodeURIComponent(meta.path)}?v1=${btn.dataset.ver}`);
+          const diffData = await r.json();
+          document.getElementById("diffBox").innerHTML = `<pre style="margin-top:12px; background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; font-size:12px; overflow:auto;">${escapeHtml(diffData.diff)}</pre>`;
+        };
+      });
       drawerContent.querySelectorAll(".restore-ver").forEach((btn) => {
         btn.onclick = async () => {
           await fetch(`/api/artifacts/restore/${encodeURIComponent(meta.path)}`, {
@@ -490,6 +531,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ version: Number(btn.dataset.ver) }),
           });
+          window.showToast?.(`Restored v${btn.dataset.ver}`, "success");
           openPreviewDrawer(meta.path);
         };
       });
@@ -498,7 +540,7 @@
       drawerContent.innerHTML = acts.map((a) => `
         <div class="activity-step">
           <span><strong>${escapeHtml(a.action)}</strong> — ${escapeHtml(a.detail)}</span>
-          <span style="font-size:11px; color:#64748b;">${escapeHtml(a.timestamp)}</span>
+          <span style="font-size:11px; color:var(--text-muted);">${escapeHtml(a.timestamp)}</span>
         </div>
       `).join("") || "<p>No activity recorded.</p>";
     }
@@ -509,8 +551,9 @@
   });
   drawerCloseBtn?.addEventListener("click", () => previewDrawer.classList.remove("open"));
 
-  // Slash directive autocomplete
   promptInput.addEventListener("input", () => {
+    promptInput.style.height = "auto";
+    promptInput.style.height = Math.min(140, promptInput.scrollHeight) + "px";
     const val = promptInput.value;
     if (val.startsWith("/") && !val.includes(" ")) {
       const q = val.toLowerCase();
@@ -518,8 +561,11 @@
       if (matches.length) {
         slashMenu.innerHTML = matches.map((d) => `
           <div class="slash-item" data-val="${d.name}">
-            <strong>${d.name}</strong>
-            <span style="color:#64748b;">${escapeHtml(d.description)}</span>
+            <div>
+              <strong class="mono">${d.name}</strong>
+              <span class="pill ${d.kind === 'mode' ? 'soft-blue' : ''}" style="margin-left:6px; font-size:10px;">${d.kind}</span>
+            </div>
+            <span style="color:var(--text-muted); text-align:right;">${escapeHtml(d.description)}</span>
           </div>
         `).join("");
         slashMenu.classList.add("open");
@@ -547,6 +593,7 @@
     }
     const text = promptInput.value;
     promptInput.value = "";
+    promptInput.style.height = "auto";
     sendTask(text);
   });
 
@@ -571,6 +618,7 @@
     const data = await res.json();
     if (data.upload) {
       promptInput.value = `Analyze uploaded file '${data.upload.path}': ` + promptInput.value;
+      window.showToast?.(`Uploaded ${data.upload.name}`, "success");
       promptInput.focus();
     }
     uploadInput.value = "";

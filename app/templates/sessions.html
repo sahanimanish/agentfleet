@@ -1,13 +1,22 @@
 {% extends "base.html" %}
 {% block title_suffix %} — Sessions{% endblock %}
 {% block topbar_title %}Sessions{% endblock %}
+{% block topbar_actions %}
+  <a class="btn btn-primary btn-pill" href="/chat?session_id=" onclick="localStorage.removeItem('aff_session_id');">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    New Session
+  </a>
+{% endblock %}
 
 {% block content %}
 <div class="page-container">
   <div class="page-inner">
-    <div class="page-header">
-      <h1>Chat Sessions</h1>
-      <a class="btn btn-primary" href="/chat?session_id=" onclick="localStorage.removeItem('aff_session_id');">+ New Session</a>
+    <div class="toolbar-row">
+      <div class="page-subtitle">Inspect active and historical multi-agent conversations and token consumption.</div>
+      <div class="search-input-wrap">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="input" id="sessionSearch" placeholder="Search sessions..." oninput="renderSessions()" />
+      </div>
     </div>
     <div id="sessionsList"></div>
   </div>
@@ -16,32 +25,59 @@
 
 {% block scripts %}
 <script>
+let allSessions = [];
+function escapeHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 async function loadSessions() {
   const res = await fetch("/api/sessions");
   const data = await res.json();
+  allSessions = data.sessions || [];
+  renderSessions();
+}
+function renderSessions() {
+  const q = (document.getElementById("sessionSearch").value || "").trim().toLowerCase();
+  const items = allSessions.filter(s => !q || (s.title || "").toLowerCase().includes(q) || s.session_id.toLowerCase().includes(q));
   const root = document.getElementById("sessionsList");
-  const items = data.sessions || [];
   if (!items.length) {
-    root.innerHTML = `<div class="card">No sessions yet. Start a conversation in <a href="/chat">Task Chat</a>.</div>`;
+    root.innerHTML = `<div class="empty-state"><h3>No sessions found</h3><p>Start a conversation in Task Chat to create a tracked session.</p><a class="btn btn-primary btn-sm" href="/chat">Open Task Chat</a></div>`;
     return;
   }
-  root.innerHTML = items.map(s => `
-    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
-      <div>
-        <strong>${s.title}</strong>
-        <div style="font-size:12px; color:#64748b; margin-top:4px;">
-          ID: <code>${s.session_id}</code> · Messages: ${s.message_count} · Tokens: ${s.tokens?.total_tokens || 0} · Status: <span class="badge">${s.status}</span>
-        </div>
-      </div>
-      <div style="display:flex; gap:8px;">
-        <a class="btn btn-sm btn-primary" href="/chat?session_id=${encodeURIComponent(s.session_id)}">Open</a>
-        <button class="btn btn-sm btn-danger" onclick="delSession('${s.session_id}')">Delete</button>
-      </div>
+  root.innerHTML = `
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Title</th>
+            <th>Session ID</th>
+            <th>Status</th>
+            <th>Messages</th>
+            <th>Tokens</th>
+            <th style="text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(s => `
+            <tr>
+              <td><strong>${escapeHtml(s.title)}</strong></td>
+              <td class="mono" style="color:var(--text-muted); font-size:12px;">${escapeHtml(s.session_id)}</td>
+              <td><span class="badge ${s.status === 'completed' ? 'green' : (s.status === 'error' ? 'red' : 'blue')}">${escapeHtml(s.status)}</span></td>
+              <td class="tabular">${s.message_count}</td>
+              <td class="tabular">${(s.tokens?.total_tokens || 0).toLocaleString()}</td>
+              <td style="text-align:right;">
+                <a class="btn btn-sm btn-primary" href="/chat?session_id=${encodeURIComponent(s.session_id)}">Open</a>
+                <button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="delSession('${escapeHtml(s.session_id)}')">Delete</button>
+              </td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
     </div>
-  `).join("");
+  `;
 }
 async function delSession(id) {
   await fetch(`/api/session/${encodeURIComponent(id)}`, { method: "DELETE" });
+  window.showToast?.("Session deleted", "success");
   loadSessions();
 }
 loadSessions();

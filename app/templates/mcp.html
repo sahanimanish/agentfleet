@@ -1,67 +1,82 @@
 {% extends "base.html" %}
 {% block title_suffix %} — MCP Clients{% endblock %}
 {% block topbar_title %}MCP Clients{% endblock %}
+{% block topbar_actions %}
+  <button class="btn btn-primary btn-pill" onclick="document.getElementById('mcpModal').classList.add('open')">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Add MCP Server
+  </button>
+{% endblock %}
 
 {% block content %}
 <div class="page-container">
   <div class="page-inner">
-    <div class="page-header">
-      <h1>MCP Gateway Servers</h1>
-    </div>
+    <div class="page-subtitle" style="margin-bottom:16px;">Configure Model Context Protocol servers and attach them to specific specialist agents or the coordinator.</div>
+    <div class="fleet-grid" id="mcpList"></div>
+  </div>
+</div>
 
-    <div class="card">
-      <h3 style="margin-top:0;">Add MCP Server</h3>
-      <div class="grid-2">
-        <div>
-          <label class="field-label">Name</label>
-          <input class="input" id="mcpName" placeholder="e.g. github-mcp" />
-        </div>
-        <div>
-          <label class="field-label">Transport</label>
-          <select class="select" id="mcpTransport">
-            <option value="stdio">stdio</option>
-            <option value="sse">sse</option>
-            <option value="http">streamable-http</option>
-          </select>
-        </div>
-        <div>
-          <label class="field-label">Command (stdio) or URL (sse/http)</label>
-          <input class="input" id="mcpTarget" placeholder="npx or https://..." />
-        </div>
-        <div>
-          <label class="field-label">Description</label>
-          <input class="input" id="mcpDesc" placeholder="What tools this server exposes" />
-        </div>
-      </div>
-      <button class="btn btn-primary" style="margin-top:12px;" onclick="addMcp()">Save MCP Server</button>
+<div class="modal-backdrop" id="mcpModal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>Register MCP Server</h3>
+      <button class="icon-btn light" onclick="document.getElementById('mcpModal').classList.remove('open')">✕</button>
     </div>
-
-    <div id="mcpList"></div>
+    <label class="field-label">Name</label>
+    <input class="input mono" id="mcpName" placeholder="e.g. github-mcp" />
+    <label class="field-label" style="margin-top:10px;">Transport</label>
+    <select class="select" id="mcpTransport">
+      <option value="stdio">stdio</option>
+      <option value="sse">sse</option>
+      <option value="http">streamable-http</option>
+    </select>
+    <label class="field-label" style="margin-top:10px;">Command (stdio) or URL (sse/http)</label>
+    <input class="input mono" id="mcpTarget" placeholder="npx or https://..." />
+    <label class="field-label" style="margin-top:10px;">Description</label>
+    <input class="input" id="mcpDesc" placeholder="Tools exposed by this MCP server" />
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+      <button class="btn btn-sm" onclick="document.getElementById('mcpModal').classList.remove('open')">Cancel</button>
+      <button class="btn btn-primary btn-sm" onclick="addMcp()">Save Server</button>
+    </div>
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+function escapeHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 async function loadMcp() {
   const res = await fetch("/api/mcp/servers");
   const data = await res.json();
   const root = document.getElementById("mcpList");
   const items = data.servers || [];
+  if (!items.length) {
+    root.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3>No MCP servers configured</h3><p>Add an MCP server to extend your fleet with external toolsets.</p></div>`;
+    return;
+  }
   root.innerHTML = items.map(s => `
-    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+    <div class="fleet-card">
       <div>
-        <strong>${s.name}</strong>
-        <span class="badge">${s.transport}</span>
-        <span class="badge ${s.enabled ? 'green' : ''}">${s.enabled ? 'Enabled' : 'Disabled'}</span>
-        <div style="font-size:12.5px; color:#64748b; margin-top:4px;">${s.description || s.url || s.command}</div>
+        <div class="fleet-card-top">
+          <span class="fleet-card-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          </span>
+          <label class="switch">
+            <input type="checkbox" ${s.enabled ? "checked" : ""} onchange="toggleMcp('${escapeHtml(s.name)}', this.checked)" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+        <div class="fleet-card-title">${escapeHtml(s.name)}</div>
+        <div class="fleet-card-desc">${escapeHtml(s.description || s.url || s.command)}</div>
       </div>
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-sm" onclick="toggleMcp('${s.name}', ${!s.enabled})">${s.enabled ? 'Disable' : 'Enable'}</button>
-        <button class="btn btn-sm btn-danger" onclick="delMcp('${s.name}')">Delete</button>
+      <div class="fleet-card-footer" style="display:flex; justify-content:space-between; align-items:center;">
+        <span class="pill mono">${escapeHtml(s.transport)}</span>
+        <button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="delMcp('${escapeHtml(s.name)}')">Delete</button>
       </div>
     </div>
-  `).join("") || `<div class="card">No MCP servers configured.</div>`;
+  `).join("");
 }
 async function addMcp() {
   const tr = document.getElementById("mcpTransport").value;
@@ -78,14 +93,17 @@ async function addMcp() {
       enabled: true,
     }),
   });
+  document.getElementById("mcpModal").classList.remove("open");
+  window.showToast?.("MCP server saved", "success");
   loadMcp();
 }
 async function toggleMcp(name, enabled) {
   await fetch(`/api/mcp/servers/${encodeURIComponent(name)}/toggle`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({enabled}) });
-  loadMcp();
+  window.showToast?.(`${name} ${enabled ? "enabled" : "disabled"}`, "success");
 }
 async function delMcp(name) {
   await fetch(`/api/mcp/servers/${encodeURIComponent(name)}`, { method: "DELETE" });
+  window.showToast?.("MCP server removed", "success");
   loadMcp();
 }
 loadMcp();

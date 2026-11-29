@@ -1,9 +1,18 @@
 {% extends "base.html" %}
 {% block title_suffix %} — Task Chat{% endblock %}
-{% block topbar_title %}Task Chat{% endblock %}
+{% block topbar_title %}
+  <span>Task Chat</span>
+  <span class="pill soft-blue mono" id="sessionPill" style="font-size:11px;"></span>
+{% endblock %}
 {% block topbar_actions %}
-  <button class="btn btn-sm" id="newChatBtn">+ New Chat</button>
-  <a class="btn btn-sm" href="/config">Model: {{ config.llm.model }}</a>
+  <button class="btn btn-sm" id="newChatBtn">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    New Chat
+  </button>
+  <a class="model-chip" href="/config">
+    <span class="status-dot {{ 'ok' if config.llm.api_key_configured else 'warn' }}" style="margin-right:0;"></span>
+    <span class="mono">{{ config.llm.model }}</span>
+  </a>
 {% endblock %}
 
 {% block content %}
@@ -12,36 +21,48 @@
     <div class="chat-scroll" id="chatScroll">
       <div class="chat-inner" id="chatMessages">
         <div class="welcome-view" id="welcomeView">
-          <div class="welcome-orb">✦</div>
+          <div class="welcome-orb">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
+          </div>
           <div class="welcome-subtitle">{{ assistant_name }}</div>
           <h1 class="welcome-title">How can I help you today?</h1>
+          <p class="welcome-caption">Orchestrate specialist agents, execute Python in the workspace, or generate interactive reports.</p>
+
           <div class="starter-grid">
             <button class="starter-card" data-prompt="Draft a polished executive project brief and quarterly report in PDF format under outputs/.">
-              <div class="starter-icon">📄</div>
+              <div class="starter-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              </div>
               <div>
                 <h4>Draft a report</h4>
-                <p>A Word or PDF report from my notes</p>
+                <p>Generate a structured PDF or executive brief from notes</p>
               </div>
             </button>
             <button class="starter-card" data-prompt="/workflow Plan a multi-phase software launch with milestones, owners, and risks.">
-              <div class="starter-icon">📋</div>
+              <div class="starter-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+              </div>
               <div>
                 <h4>Plan a project</h4>
-                <p>Break the work into phases and tasks</p>
+                <p>Run a multi-stage workflow with phases and owners</p>
               </div>
             </button>
             <button class="starter-card" data-prompt="Write and run Python to compute SaaS cohort retention metrics and visualize them.">
-              <div class="starter-icon">🧮</div>
+              <div class="starter-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              </div>
               <div>
                 <h4>Run a calculation</h4>
-                <p>Write and run Python for an exact answer</p>
+                <p>Execute sandboxed Python in the workspace for exact numbers</p>
               </div>
             </button>
-            <button class="starter-card" data-prompt="/visual Design a sample Executive SaaS & Business Performance Dashboard using render_inline_html.">
-              <div class="starter-icon">📊</div>
+            <button class="starter-card" data-prompt="/visual Design a sample Executive SaaS & Business Performance Dashboard using an inline HTML view.">
+              <div class="starter-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              </div>
               <div>
-                <h4>Analyse my spreadsheet</h4>
-                <p>Upload an Excel or CSV file and get the key numbers</p>
+                <h4>Visualize &amp; analyse</h4>
+                <p>Build interactive dashboards or analyse uploaded CSV/Excel files</p>
               </div>
             </button>
           </div>
@@ -53,14 +74,18 @@
       <div class="composer-box">
         <div class="slash-menu" id="slashMenu"></div>
         <input type="file" id="uploadInput" hidden />
-        <button class="icon-btn" id="uploadBtn" title="Upload reference file" style="color:#475569; font-size:18px;">+</button>
+        <button class="icon-btn light" id="uploadBtn" title="Upload reference file">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
         <textarea
           class="composer-input"
           id="promptInput"
           rows="1"
-          placeholder="What can I help you with today? Type / for response styles"
+          placeholder="What can I help you with today? Type / for response styles and execution modes"
         ></textarea>
-        <button class="circle-btn primary" id="sendBtn" title="Send">➤</button>
+        <button class="circle-btn primary" id="sendBtn" title="Send">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
       </div>
     </div>
   </div>
@@ -68,13 +93,18 @@
   <!-- Split-pane Artifact Preview Drawer -->
   <aside class="preview-drawer" id="previewDrawer">
     <div class="drawer-header">
-      <div>
-        <strong id="drawerFilename">artifact</strong>
-        <span class="badge" id="drawerVersionBadge">v1</span>
+      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+        <strong id="drawerFilename" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">artifact</strong>
+        <span class="pill soft-blue tabular" id="drawerVersionBadge">v1</span>
       </div>
       <div style="display:flex; gap:8px; align-items:center;">
-        <a class="btn btn-sm" id="drawerDownloadBtn" href="#" download>⬇ Download</a>
-        <button class="icon-btn" id="drawerCloseBtn" style="color:#475569;">✕</button>
+        <a class="btn btn-sm" id="drawerDownloadBtn" href="#" download>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download
+        </a>
+        <button class="icon-btn light" id="drawerCloseBtn" title="Close preview">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
     </div>
     <div class="drawer-tabs">

@@ -12,67 +12,108 @@
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
         <a class="brand" href="/chat">
-          <span class="brand-badge">AFF</span>
-          <span>{{ app_name }}</span>
+          <span class="brand-badge">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          </span>
+          <span>
+            {{ app_name }}
+            <span class="brand-sub">Multi-Agent Platform</span>
+          </span>
         </a>
-        <button class="icon-btn" id="sidebarCloseBtn" title="Collapse sidebar">✕</button>
+        <button class="icon-btn" id="sidebarCloseBtn" title="Collapse sidebar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
       <div class="nav-section-label">Main</div>
       <nav class="nav-list">
         <a class="nav-item {% if active_page == 'chat' %}active{% endif %}" href="/chat">
-          <span class="nav-item-left">💬 Task Chat</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Task Chat
+          </span>
         </a>
         <a class="nav-item {% if active_page == 'sessions' %}active{% endif %}" href="/sessions">
-          <span class="nav-item-left">🗂️ Sessions</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            Sessions
+          </span>
         </a>
         <a class="nav-item {% if active_page == 'artifacts' %}active{% endif %}" href="/artifacts">
-          <span class="nav-item-left">📄 Artifacts</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            Artifacts
+          </span>
         </a>
         <a class="nav-item {% if active_page == 'workflows' %}active{% endif %}" href="/workflows">
-          <span class="nav-item-left">🔀 Workflows</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+            Workflows
+          </span>
         </a>
         <a class="nav-item {% if active_page == 'schedules' %}active{% endif %}" href="/schedules">
-          <span class="nav-item-left">📅 Schedules</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            Schedules
+          </span>
         </a>
       </nav>
 
       <div class="nav-section-label">Configuration</div>
       <nav class="nav-list">
         <a class="nav-item {% if active_page == 'agents' %}active{% endif %}" href="/agents">
-          <span class="nav-item-left">🤖 Agents</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Agents
+          </span>
           <span class="nav-badge" id="navAgentCount">{{ agent_count }}</span>
         </a>
         <a class="nav-item {% if active_page == 'skills' %}active{% endif %}" href="/skills">
-          <span class="nav-item-left">⚡ Skills</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Skills
+          </span>
           <span class="nav-badge" id="navSkillCount">{{ skill_count }}</span>
         </a>
         <a class="nav-item {% if active_page == 'mcp' %}active{% endif %}" href="/mcp">
-          <span class="nav-item-left">🔌 MCP Clients</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+            MCP Clients
+          </span>
         </a>
         <a class="nav-item {% if active_page == 'config' %}active{% endif %}" href="/config">
-          <span class="nav-item-left">⚙️ Configuration</span>
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            Configuration
+          </span>
         </a>
       </nav>
 
       <div class="sidebar-footer">
-        <div>
-          <span class="status-dot {{ 'ok' if config.llm.api_key_configured else 'warn' }}"></span>
-          <span>{{ 'Gemini API Connected' if config.llm.api_key_configured else 'API Key Needed' }}</span>
-        </div>
-        <div style="margin-top:4px; color:#94a3b8;">Model: {{ config.llm.model }}</div>
+        <a class="sidebar-status-card" href="/config">
+          <div style="display:flex; align-items:center; color:#f1f5f9; font-weight:600;">
+            <span class="status-dot {{ 'ok' if config.llm.api_key_configured else 'warn' }}"></span>
+            <span>{{ 'Gemini API Connected' if config.llm.api_key_configured else 'API Key Required' }}</span>
+          </div>
+          <div class="mono" style="font-size:11px; color:#94a3b8;">{{ config.llm.model }}</div>
+        </a>
       </div>
     </aside>
 
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn" id="sidebarOpenBtn" title="Toggle sidebar" style="color:#475569;">☰</button>
-          <span>{% block topbar_title %}{{ assistant_name }}{% endblock %}</span>
+          <button class="icon-btn light" id="sidebarOpenBtn" title="Toggle sidebar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          {% block topbar_title %}{{ assistant_name }}{% endblock %}
         </div>
         <div class="topbar-actions">
           {% block topbar_actions %}
-          <a class="btn btn-sm" href="/config">Model: {{ config.llm.model }}</a>
+          <a class="model-chip" href="/config">
+            <span class="status-dot {{ 'ok' if config.llm.api_key_configured else 'warn' }}" style="margin-right:0;"></span>
+            <span class="mono">{{ config.llm.model }}</span>
+          </a>
           {% endblock %}
         </div>
       </header>
@@ -80,6 +121,8 @@
       {% block content %}{% endblock %}
     </div>
   </div>
+
+  <div class="toast-container" id="toastContainer"></div>
 
   <script>
     const sidebar = document.getElementById("sidebar");
@@ -89,6 +132,20 @@
     document.getElementById("sidebarOpenBtn")?.addEventListener("click", () => {
       sidebar.classList.toggle("collapsed");
     });
+
+    window.showToast = function(message, type = "info") {
+      const root = document.getElementById("toastContainer");
+      if (!root) return;
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.innerHTML = `<span>${String(message).replace(/</g, "&lt;")}</span>`;
+      root.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transition = "opacity 0.25s";
+        setTimeout(() => el.remove(), 260);
+      }, 3000);
+    };
   </script>
   {% block scripts %}{% endblock %}
 </body>

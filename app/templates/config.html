@@ -3,7 +3,7 @@
 {% block topbar_title %}Configuration{% endblock %}
 {% block topbar_actions %}
   <span class="badge {{ 'green' if config.llm.api_key_configured else 'amber' }}" id="keyStatusBadge">
-    {{ 'Gemini API Key Connected' if config.llm.api_key_configured else 'Gemini API Key Missing' }}
+    {{ 'Gemini API Connected' if config.llm.api_key_configured else 'Gemini API Key Missing' }}
   </span>
 {% endblock %}
 
@@ -16,7 +16,7 @@
       <div class="settings-card-title">Gemini API Key</div>
       <div class="settings-card-sub">Connect Google Gemini API using your GEMINI_API_KEY</div>
       <div class="settings-row">
-        <input class="input" type="password" id="apiKeyInput" placeholder="AIza..." style="max-width:440px;" />
+        <input class="input mono" type="password" id="apiKeyInput" placeholder="AIza..." style="max-width:440px;" />
         <div class="settings-row-controls">
           <label style="font-size:12.5px; color:var(--text-muted); white-space:nowrap;">
             <input type="checkbox" id="persistEnv" checked /> Save to .env
@@ -32,7 +32,7 @@
       <div class="settings-card-sub">Select Gemini models and thinking behavior for coordinator and workers</div>
       <div class="settings-row">
         <span>Coordinator model</span>
-        <select class="select" id="cfgModel" style="width:240px;">
+        <select class="select mono" id="cfgModel" style="width:240px;">
           {% for m in config.llm.available_models %}
           <option value="{{ m }}" {% if m == config.llm.model %}selected{% endif %}>{{ m }}</option>
           {% endfor %}
@@ -40,7 +40,7 @@
       </div>
       <div class="settings-row">
         <span>Worker model (/swarm, /workflow, dynamic)</span>
-        <select class="select" id="cfgWorkerModel" style="width:240px;">
+        <select class="select mono" id="cfgWorkerModel" style="width:240px;">
           {% for m in config.llm.available_models %}
           <option value="{{ m }}" {% if m == config.llm.worker.model %}selected{% endif %}>{{ m }}</option>
           {% endfor %}
@@ -253,22 +253,23 @@
 
 {% block scripts %}
 <script>
-async function postJson(url, body) {
+async function postJson(url, body, okMsg) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return res.json();
+  const data = await res.json();
+  if (okMsg) window.showToast?.(okMsg, res.ok ? "success" : "error");
+  return data;
 }
 
 async function saveApiKey() {
   const data = await postJson("/api/config/api-key", {
     api_key: document.getElementById("apiKeyInput").value,
     persist_env: document.getElementById("persistEnv").checked,
-  });
-  if (data.api_key_configured) location.reload();
-  else alert(data.error || "Failed to save key.");
+  }, "API key saved");
+  if (data.api_key_configured) setTimeout(() => location.reload(), 600);
 }
 
 async function saveModels() {
@@ -280,27 +281,28 @@ async function saveModels() {
       include_thoughts: document.getElementById("cfgIncludeThoughts").checked,
     }),
   ]);
-  location.reload();
+  window.showToast?.("Model settings applied", "success");
+  setTimeout(() => location.reload(), 600);
 }
 
 function saveSwarm() {
   return postJson("/api/config/swarm", {
     enabled: document.getElementById("fSwarm").checked,
     max_parallel_agents: Number(document.getElementById("fSwarmMax").value),
-  });
+  }, "Swarm settings saved");
 }
 
 function saveWorkflow() {
   return postJson("/api/config/workflow", {
     enabled: document.getElementById("fWorkflow").checked,
     max_parallel_agents: Number(document.getElementById("fWorkflowMax").value),
-  });
+  }, "Workflow settings saved");
 }
 
 function saveClarify() {
   return postJson("/api/config/clarify", {
     enabled: document.getElementById("fClarify").checked,
-  });
+  }, "Clarifying questions setting updated");
 }
 
 function saveGoal() {
@@ -308,13 +310,13 @@ function saveGoal() {
     enabled: document.getElementById("fGoal").checked,
     require_approval: document.getElementById("fGoalApproval").checked,
     max_rounds: Number(document.getElementById("fGoalRounds").value),
-  });
+  }, "Goal settings saved");
 }
 
 function saveExpert() {
   return postJson("/api/config/expert", {
     enabled: document.getElementById("fExpert").checked,
-  });
+  }, "Expert setting updated");
 }
 
 function saveCompaction() {
@@ -324,7 +326,7 @@ function saveCompaction() {
     overlap_turns: Number(document.getElementById("cOverlap").value),
     token_threshold: Number(document.getElementById("cTokens").value),
     recent_events_verbatim: Number(document.getElementById("cRecent").value),
-  });
+  }, "Compaction settings saved");
 }
 
 async function saveBudgets() {
@@ -337,8 +339,7 @@ async function saveBudgets() {
       max_cost_per_run_usd: Number(document.getElementById("bMaxCost").value),
       max_tool_calls_per_turn: Number(document.getElementById("cfgToolLimit").value),
     },
-  });
-  alert("Budgets & limits saved!");
+  }, "Budgets & limits saved");
 }
 </script>
 {% endblock %}

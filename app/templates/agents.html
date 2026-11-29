@@ -2,16 +2,26 @@
 {% block title_suffix %} — Agents{% endblock %}
 {% block topbar_title %}
   <span>Agents</span>
-  <span class="pill" id="topAgentCount">{{ agent_count }}</span>
+  <span class="pill tabular" id="topAgentCount">{{ agent_count }}</span>
 {% endblock %}
 {% block topbar_actions %}
   <input type="file" id="agentFile" accept=".md" hidden onchange="uploadAgentFile()" />
-  <button class="btn btn-primary btn-pill" onclick="openCreateModal()">+ Upload Agent</button>
+  <button class="btn btn-primary btn-pill" onclick="openCreateModal()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Upload Agent
+  </button>
 {% endblock %}
 
 {% block content %}
 <div class="page-container">
   <div class="page-inner" style="max-width:1280px;">
+    <div class="toolbar-row">
+      <div class="page-subtitle">Manage specialist markdown agents, model overrides, and isolated tool access.</div>
+      <div class="search-input-wrap">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="input" id="agentSearch" placeholder="Filter agents..." oninput="renderAgents()" />
+      </div>
+    </div>
     <div class="fleet-grid" id="agentsGrid"></div>
   </div>
 </div>
@@ -20,8 +30,10 @@
 <div class="modal-backdrop" id="editAgentModal">
   <div class="modal-card">
     <div class="modal-header">
-      <h3>Edit Agent: <span id="editAgentTitle"></span></h3>
-      <button class="icon-btn" style="color:#475569;" onclick="closeModal('editAgentModal')">✕</button>
+      <h3>Edit Agent: <span id="editAgentTitle" class="mono"></span></h3>
+      <button class="icon-btn light" onclick="closeModal('editAgentModal')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
     <label class="field-label">Model</label>
     <select class="select" id="editAgentModel">
@@ -49,10 +61,13 @@
   <div class="modal-card">
     <div class="modal-header">
       <h3>Upload or Create Agent</h3>
-      <button class="icon-btn" style="color:#475569;" onclick="closeModal('createAgentModal')">✕</button>
+      <button class="icon-btn light" onclick="closeModal('createAgentModal')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
-    <div style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border);">
-      <button class="btn btn-sm" onclick="document.getElementById('agentFile').click()">📄 Upload .md Template File</button>
+    <div style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between;">
+      <span style="font-size:12.5px; color:var(--text-muted);">Import an existing template file</span>
+      <button class="btn btn-sm" onclick="document.getElementById('agentFile').click()">Upload .md File</button>
     </div>
     <label class="field-label">Agent Slug</label>
     <input class="input" id="agName" placeholder="e.g. sanctions_reviewer" />
@@ -61,8 +76,8 @@
     <label class="field-label" style="margin-top:10px;">Instructions</label>
     <textarea class="textarea" id="agInstr" rows="4" placeholder="You are a specialist agent..."></textarea>
     <label class="field-label" style="margin-top:10px;">Tools (comma-separated)</label>
-    <input class="input" id="agTools" value="file_ops, code_execution" />
-    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+    <input class="input mono" id="agTools" value="file_ops, code_execution" />
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
       <button class="btn btn-sm" onclick="closeModal('createAgentModal')">Cancel</button>
       <button class="btn btn-primary btn-sm" onclick="createAgent()">Save Agent</button>
     </div>
@@ -74,40 +89,46 @@
 <script>
 const DEFAULT_WORKER_MODEL = {{ config.llm.worker.model | tojson }};
 let allMcpServers = [];
+let allAgents = [];
 let editingAgentName = "";
 
 function escapeHtml(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function closeModal(id) {
-  document.getElementById(id).classList.remove("open");
-}
-
-function openCreateModal() {
-  document.getElementById("createAgentModal").classList.add("open");
-}
+function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+function openCreateModal() { document.getElementById("createAgentModal").classList.add("open"); }
 
 async function loadAgents() {
   const [agRes, mcpRes] = await Promise.all([fetch("/api/agents"), fetch("/api/mcp/servers")]);
   const data = await agRes.json();
   const mcpData = await mcpRes.json();
   allMcpServers = mcpData.servers || [];
+  allAgents = data.agents || [];
+  document.getElementById("navAgentCount").textContent = allAgents.length;
+  document.getElementById("topAgentCount").textContent = allAgents.length;
+  renderAgents();
+}
 
-  const items = data.agents || [];
-  document.getElementById("navAgentCount").textContent = items.length;
-  document.getElementById("topAgentCount").textContent = items.length;
-
+function renderAgents() {
+  const q = (document.getElementById("agentSearch").value || "").trim().toLowerCase();
+  const items = allAgents.filter(a => !q || a.name.toLowerCase().includes(q) || (a.description || "").toLowerCase().includes(q));
   const grid = document.getElementById("agentsGrid");
+  if (!items.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3>No matching agents</h3><p>Adjust your filter or upload a new agent template.</p></div>`;
+    return;
+  }
   grid.innerHTML = items.map(a => {
     const modelLabel = a.model || DEFAULT_WORKER_MODEL;
     const isDefault = !a.model;
-    const toolsHtml = (a.tools || []).map(t => `<span class="pill">${escapeHtml(t)}</span>`).join("");
+    const toolsHtml = (a.tools || []).map(t => `<span class="pill mono">${escapeHtml(t)}</span>`).join("");
     return `
       <div class="fleet-card">
         <div>
           <div class="fleet-card-top">
-            <span class="fleet-card-icon">👥</span>
+            <span class="fleet-card-icon">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </span>
             <label class="switch" title="${a.enabled ? 'Enabled' : 'Disabled'}">
               <input type="checkbox" ${a.enabled ? "checked" : ""} onchange="toggleAgent('${escapeHtml(a.name)}', this.checked)" />
               <span class="switch-slider"></span>
@@ -123,7 +144,7 @@ async function loadAgents() {
             <button class="btn btn-sm btn-pill" onclick='openEditModal(${JSON.stringify(a)})'>Edit</button>
           </div>
           <div class="pill-row" style="align-items:center;">
-            <span class="pill">${escapeHtml(modelLabel)}</span>
+            <span class="pill mono">${escapeHtml(modelLabel)}</span>
             <span class="pill">default thinking</span>
             ${isDefault ? '<span style="font-size:11px; color:#94a3b8;">default</span>' : ''}
           </div>
@@ -143,15 +164,16 @@ function openEditModal(agent) {
     ? allMcpServers.map(s => `
         <label style="font-size:13px; display:flex; align-items:center; gap:8px;">
           <input type="checkbox" class="mcp-chk" value="${escapeHtml(s.name)}" ${attached.has(s.name) ? "checked" : ""} />
-          <span>${escapeHtml(s.name)} <span style="color:#64748b;">(${escapeHtml(s.transport)})</span></span>
+          <span>${escapeHtml(s.name)} <span style="color:var(--text-muted);">(${escapeHtml(s.transport)})</span></span>
         </label>
       `).join("")
-    : '<span style="font-size:12.5px; color:#64748b;">No MCP servers registered yet.</span>';
+    : '<span style="font-size:12.5px; color:var(--text-muted);">No MCP servers registered yet.</span>';
 
   document.getElementById("deleteAgentBtn").onclick = async () => {
     if (!confirm(`Delete agent '${agent.name}'?`)) return;
     await fetch(`/api/agent/${encodeURIComponent(agent.name)}`, { method: "DELETE" });
     closeModal("editAgentModal");
+    window.showToast?.(`Deleted agent '${agent.name}'`, "success");
     loadAgents();
   };
   document.getElementById("editAgentModal").classList.add("open");
@@ -173,6 +195,7 @@ async function saveAgentEdit() {
     }),
   ]);
   closeModal("editAgentModal");
+  window.showToast?.("Agent updated", "success");
   loadAgents();
 }
 
@@ -189,6 +212,7 @@ async function createAgent() {
     }),
   });
   closeModal("createAgentModal");
+  window.showToast?.("Agent created", "success");
   loadAgents();
 }
 
@@ -199,6 +223,7 @@ async function uploadAgentFile() {
   form.append("file", f);
   await fetch("/api/agents/upload", { method: "POST", body: form });
   closeModal("createAgentModal");
+  window.showToast?.("Agent template uploaded", "success");
   loadAgents();
 }
 
@@ -208,6 +233,7 @@ async function toggleAgent(name, enabled) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
   });
+  window.showToast?.(`${name} ${enabled ? "enabled" : "disabled"}`, "success");
 }
 
 loadAgents();

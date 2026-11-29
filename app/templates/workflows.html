@@ -1,69 +1,85 @@
 {% extends "base.html" %}
 {% block title_suffix %} — Workflows{% endblock %}
 {% block topbar_title %}Workflows{% endblock %}
+{% block topbar_actions %}
+  <button class="btn btn-primary btn-pill" onclick="document.getElementById('wfModal').classList.add('open')">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    New Template
+  </button>
+{% endblock %}
 
 {% block content %}
 <div class="page-container">
   <div class="page-inner">
-    <div class="page-header">
-      <h1>Saved Workflow & Swarm Templates</h1>
-    </div>
+    <div class="page-subtitle" style="margin-bottom:16px;">Parameterized <code class="mono">/workflow</code> and <code class="mono">/swarm</code> templates stored in <code class="mono">workspace/workflow_templates/</code>.</div>
+    <div class="fleet-grid" id="wfList"></div>
+  </div>
+</div>
 
-    <div class="card">
-      <h3 style="margin-top:0;">Save New Workflow Template</h3>
-      <div class="grid-2">
-        <div>
-          <label class="field-label">Template Name</label>
-          <input class="input" id="wfName" placeholder="e.g. quarterly_competitor_brief" />
-        </div>
-        <div>
-          <label class="field-label">Mode</label>
-          <select class="select" id="wfMode">
-            <option value="workflow">/workflow (ordered stages)</option>
-            <option value="swarm">/swarm (parallel workers)</option>
-          </select>
-        </div>
-      </div>
-      <div style="margin-top:10px;">
-        <label class="field-label">Description</label>
-        <input class="input" id="wfDesc" placeholder="Brief description of what this template produces" />
-      </div>
-      <div style="margin-top:10px;">
-        <label class="field-label">Prompt Template (use {% raw %}{{input_name}}{% endraw %} for dynamic inputs)</label>
-        <textarea class="textarea" id="wfPrompt" rows="3" placeholder="/workflow Research {% raw %}{{company}}{% endraw %} for {% raw %}{{quarter}}{% endraw %} and write an executive PDF report."></textarea>
-      </div>
-      <button class="btn btn-primary" style="margin-top:12px;" onclick="saveTemplate()">Save Template</button>
+<div class="modal-backdrop" id="wfModal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>Save Workflow Template</h3>
+      <button class="icon-btn light" onclick="document.getElementById('wfModal').classList.remove('open')">✕</button>
     </div>
-
-    <div id="wfList"></div>
+    <div class="grid-2">
+      <div>
+        <label class="field-label">Template Name</label>
+        <input class="input mono" id="wfName" placeholder="e.g. quarterly_brief" />
+      </div>
+      <div>
+        <label class="field-label">Mode</label>
+        <select class="select" id="wfMode">
+          <option value="workflow">/workflow (ordered stages)</option>
+          <option value="swarm">/swarm (parallel workers)</option>
+        </select>
+      </div>
+    </div>
+    <label class="field-label" style="margin-top:10px;">Description</label>
+    <input class="input" id="wfDesc" placeholder="Brief description of what this template produces" />
+    <label class="field-label" style="margin-top:10px;">Prompt Template (use {% raw %}{{input_name}}{% endraw %} for dynamic inputs)</label>
+    <textarea class="textarea" id="wfPrompt" rows="3" placeholder="/workflow Research {% raw %}{{company}}{% endraw %} for {% raw %}{{quarter}}{% endraw %} and write an executive PDF report."></textarea>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+      <button class="btn btn-sm" onclick="document.getElementById('wfModal').classList.remove('open')">Cancel</button>
+      <button class="btn btn-primary btn-sm" onclick="saveTemplate()">Save Template</button>
+    </div>
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+function escapeHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 async function loadTemplates() {
   const res = await fetch("/api/workflow-templates");
   const data = await res.json();
   const root = document.getElementById("wfList");
   const items = data.templates || [];
   if (!items.length) {
-    root.innerHTML = `<div class="card">No saved workflow templates yet.</div>`;
+    root.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3>No saved workflow templates</h3><p>Create a reusable template or save a completed /workflow or /swarm run from Task Chat.</p></div>`;
     return;
   }
   root.innerHTML = items.map(t => `
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <div>
-          <strong>${t.name}</strong> <span class="badge">${t.mode}</span>
-          <div style="font-size:12.5px; color:#64748b; margin-top:4px;">${t.description || t.goal || ""}</div>
+    <div class="fleet-card">
+      <div>
+        <div class="fleet-card-top">
+          <span class="fleet-card-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+          </span>
+          <span class="badge blue">${escapeHtml(t.mode)}</span>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn btn-sm btn-primary" onclick='runTemplate(${JSON.stringify(t)})'>▶ Run in Chat</button>
-          <button class="btn btn-sm btn-danger" onclick="delTemplate('${t.name}')">Delete</button>
+        <div class="fleet-card-title">${escapeHtml(t.name)}</div>
+        <div class="fleet-card-desc">${escapeHtml(t.description || t.prompt_template || t.goal)}</div>
+        <div class="pill-row">
+          ${(t.inputs || []).map(inp => '<span class="pill mono">{' + '{' + escapeHtml(inp) + '}' + '}</span>').join("")}
         </div>
       </div>
-      <pre style="background:#f8fafc; padding:8px; border-radius:6px; font-size:12px; margin-top:10px;">${t.prompt_template || t.goal}</pre>
+      <div class="fleet-card-footer" style="display:flex; justify-content:space-between; align-items:center;">
+        <button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="delTemplate('${escapeHtml(t.name)}')">Delete</button>
+        <button class="btn btn-sm btn-primary" onclick='runTemplate(${JSON.stringify(t)})'>Run in Chat</button>
+      </div>
     </div>
   `).join("");
 }
@@ -78,6 +94,8 @@ async function saveTemplate() {
       prompt_template: document.getElementById("wfPrompt").value,
     }),
   });
+  document.getElementById("wfModal").classList.remove("open");
+  window.showToast?.("Workflow template saved", "success");
   loadTemplates();
 }
 async function runTemplate(tpl) {
@@ -97,6 +115,7 @@ async function runTemplate(tpl) {
 }
 async function delTemplate(name) {
   await fetch(`/api/workflow-templates/${encodeURIComponent(name)}`, { method: "DELETE" });
+  window.showToast?.("Template deleted", "success");
   loadTemplates();
 }
 loadTemplates();
