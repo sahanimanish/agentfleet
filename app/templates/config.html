@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Configuration{% endblock %}
+{% block topbar_title %}Configuration{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-inner">
+    <div class="page-header">
+      <h1>Runtime Configuration</h1>
+      <span class="badge {{ 'green' if config.llm.api_key_configured else 'amber' }}" id="keyStatusBadge">
+        {{ 'Gemini API Key Configured' if config.llm.api_key_configured else 'Gemini API Key Missing' }}
+      </span>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Gemini API Key</h3>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <input class="input" type="password" id="apiKeyInput" placeholder="AIza..." />
+        <label style="white-space:nowrap; font-size:13px;"><input type="checkbox" id="persistEnv" checked /> Save to .env</label>
+        <button class="btn btn-primary" onclick="saveApiKey()">Save Key</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin-top:0;">Models & Thinking</h3>
+        <label class="field-label">Coordinator Model</label>
+        <select class="select" id="cfgModel">
+          {% for m in config.llm.available_models %}
+          <option value="{{ m }}" {% if m == config.llm.model %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+
+        <label class="field-label" style="margin-top:12px;">Worker Model (/swarm, /workflow, dynamic)</label>
+        <select class="select" id="cfgWorkerModel">
+          {% for m in config.llm.available_models %}
+          <option value="{{ m }}" {% if m == config.llm.worker.model %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+
+        <label class="field-label" style="margin-top:12px;">Thinking Level</label>
+        <select class="select" id="cfgThinkLevel">
+          <option value="" {% if config.llm.thinking.level == '' %}selected{% endif %}>Model Default</option>
+          <option value="minimal" {% if config.llm.thinking.level == 'minimal' %}selected{% endif %}>minimal</option>
+          <option value="low" {% if config.llm.thinking.level == 'low' %}selected{% endif %}>low</option>
+          <option value="medium" {% if config.llm.thinking.level == 'medium' %}selected{% endif %}>medium</option>
+          <option value="high" {% if config.llm.thinking.level == 'high' %}selected{% endif %}>high</option>
+        </select>
+
+        <label style="display:block; margin-top:12px; font-size:13px;">
+          <input type="checkbox" id="cfgIncludeThoughts" {% if config.llm.thinking.include_thoughts %}checked{% endif %} />
+          Include model thoughts in Task Activity
+        </label>
+
+        <button class="btn btn-primary" style="margin-top:14px;" onclick="saveModels()">Apply Model Settings</button>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Execution Modes & Guardrails</h3>
+        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fSwarm" {% if config.features.swarm.enabled %}checked{% endif %} /> /swarm (parallel worker agents)</label>
+        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fWorkflow" {% if config.features.workflow.enabled %}checked{% endif %} /> /workflow (ordered stage pipelines)</label>
+        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fExpert" {% if config.features.expert.enabled %}checked{% endif %} /> /expert (single named specialist)</label>
+        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fGoal" {% if config.features.goal.enabled %}checked{% endif %} /> /goal (plan + reviewer loop)</label>
+        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fClarify" {% if config.features.clarify.enabled %}checked{% endif %} /> Clarifying questions (ask_user)</label>
+        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fHitl" {% if config.features.hitl.enabled %}checked{% endif %} /> HITL confirmation on sensitive tools</label>
+        <label style="display:block; margin-bottom:8px; font-size:13.5px;"><input type="checkbox" id="fCompact" {% if config.features.compaction.enabled %}checked{% endif %} /> Context compaction</label>
+
+        <label class="field-label" style="margin-top:12px;">Max Tool Calls Per Turn (0 = unlimited)</label>
+        <input class="input" type="number" id="cfgToolLimit" value="{{ config.budgets.max_tool_calls_per_turn }}" />
+
+        <button class="btn btn-primary" style="margin-top:14px;" onclick="saveFeatures()">Save Feature Flags</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function saveApiKey() {
+  const api_key = document.getElementById("apiKeyInput").value;
+  const persist_env = document.getElementById("persistEnv").checked;
+  const res = await fetch("/api/config/api-key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key, persist_env }),
+  });
+  const data = await res.json();
+  if (data.api_key_configured) {
+    alert("Gemini API key saved!");
+    location.reload();
+  } else {
+    alert(data.error || "Failed to save key.");
+  }
+}
+async function saveModels() {
+  await fetch("/api/config/model", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: document.getElementById("cfgModel").value }),
+  });
+  await fetch("/api/config/worker", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: document.getElementById("cfgWorkerModel").value }),
+  });
+  await fetch("/api/config/thinking", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      level: document.getElementById("cfgThinkLevel").value,
+      include_thoughts: document.getElementById("cfgIncludeThoughts").checked,
+    }),
+  });
+  alert("Model settings applied!");
+  location.reload();
+}
+async function saveFeatures() {
+  await fetch("/api/config/features", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      swarm: { enabled: document.getElementById("fSwarm").checked },
+      workflow: { enabled: document.getElementById("fWorkflow").checked },
+      expert: { enabled: document.getElementById("fExpert").checked },
+      goal: { enabled: document.getElementById("fGoal").checked },
+      clarify: { enabled: document.getElementById("fClarify").checked },
+      hitl: { enabled: document.getElementById("fHitl").checked },
+      compaction: { enabled: document.getElementById("fCompact").checked },
+      budgets: { max_tool_calls_per_turn: Number(document.getElementById("cfgToolLimit").value) },
+    }),
+  });
+  alert("Feature flags and budgets saved!");
+}
+</script>
+{% endblock %}

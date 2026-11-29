@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Artifacts{% endblock %}
+{% block topbar_title %}Artifacts{% endblock %}
+
+{% block content %}
+<div class="chat-split">
+  <div class="page-container">
+    <div class="page-inner">
+      <div class="page-header">
+        <h1>Workspace Artifacts</h1>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-sm" onclick="downloadZip()">⬇ Export Zip</button>
+          <button class="btn btn-sm" onclick="runCleanup()">🧹 Cleanup Old</button>
+        </div>
+      </div>
+      <div id="artifactsList"></div>
+    </div>
+  </div>
+
+  <aside class="preview-drawer" id="artDrawer">
+    <div class="drawer-header">
+      <div><strong id="artTitle">Preview</strong> <span class="badge" id="artVer">v1</span></div>
+      <button class="icon-btn" style="color:#475569;" onclick="document.getElementById('artDrawer').classList.remove('open')">✕</button>
+    </div>
+    <div class="drawer-tabs">
+      <div class="drawer-tab active" data-t="preview" onclick="switchTab('preview')">Preview</div>
+      <div class="drawer-tab" data-t="versions" onclick="switchTab('versions')">Versions</div>
+      <div class="drawer-tab" data-t="activity" onclick="switchTab('activity')">Activity</div>
+    </div>
+    <div class="drawer-content" id="artBody"></div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let previewPayload = null;
+async function loadArtifacts() {
+  const res = await fetch("/api/artifacts");
+  const data = await res.json();
+  const root = document.getElementById("artifactsList");
+  const items = data.artifacts || [];
+  if (!items.length) {
+    root.innerHTML = `<div class="card">No workspace artifacts yet.</div>`;
+    return;
+  }
+  root.innerHTML = items.map(a => `
+    <div class="file-chip-card">
+      <div>
+        <div class="file-chip-name">${a.path}</div>
+        <div style="font-size:12px; color:#64748b;">
+          <span class="badge">${a.category}</span> · ${a.size_bytes} bytes · v${a.latest_version}
+        </div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-sm" onclick="openArt('${a.path}')">👁 Preview</button>
+        <a class="btn btn-sm btn-primary" href="/api/files/${encodeURIComponent(a.path)}?download=1" download>⬇ Download</a>
+        <button class="btn btn-sm btn-danger" onclick="deleteArt('${a.path}')">Delete</button>
+      </div>
+    </div>
+  `).join("");
+}
+async function openArt(path) {
+  const res = await fetch(`/api/artifacts/preview/${encodeURIComponent(path)}`);
+  previewPayload = await res.json();
+  document.getElementById("artTitle").textContent = previewPayload.meta?.name || path;
+  document.getElementById("artVer").textContent = `v${previewPayload.meta?.latest_version || 1}`;
+  document.getElementById("artDrawer").classList.add("open");
+  switchTab("preview");
+}
+function switchTab(t) {
+  document.querySelectorAll(".drawer-tab").forEach(el => el.classList.toggle("active", el.dataset.t === t));
+  const body = document.getElementById("artBody");
+  if (!previewPayload) return;
+  if (t === "preview") {
+    if (previewPayload.kind === "pdf") body.innerHTML = `<iframe src="${previewPayload.url}" style="width:100%; height:620px; border:none;"></iframe>`;
+    else if (previewPayload.kind === "image") body.innerHTML = `<img src="${previewPayload.url}" style="max-width:100%;" />`;
+    else if (previewPayload.kind === "html") body.innerHTML = `<iframe srcdoc="${previewPayload.html.replace(/"/g, '&quot;')}" style="width:100%; height:620px; border:none;"></iframe>`;
+    else body.innerHTML = previewPayload.html || "";
+  } else if (t === "versions") {
+    body.innerHTML = (previewPayload.versions || []).map(v => `
+      <div class="file-chip-card">
+        <span><strong>v${v.version}</strong> (${v.size_bytes} B)</span>
+        <button class="btn btn-sm" onclick="restoreVer('${previewPayload.meta.path}', ${v.version})">Restore</button>
+      </div>
+    `).join("") || "No versions.";
+  } else {
+    body.innerHTML = (previewPayload.activity || []).map(a => `
+      <div class="activity-step"><span><strong>${a.action}</strong> ${a.detail}</span><span style="font-size:11px;color:#64748b;">${a.timestamp}</span></div>
+    `).join("") || "No activity.";
+  }
+}
+async function restoreVer(path, ver) {
+  await fetch(`/api/artifacts/restore/${encodeURIComponent(path)}`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({version: ver}) });
+  openArt(path);
+  loadArtifacts();
+}
+async function deleteArt(path) {
+  await fetch(`/api/artifacts/${encodeURIComponent(path)}`, { method: "DELETE" });
+  loadArtifacts();
+}
+async function downloadZip() {
+  const res = await fetch("/api/artifacts/zip", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+  const blob = await res.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "agentfleet_artifacts.zip";
+  a.click();
+}
+async function runCleanup() {
+  const res = await fetch("/api/artifacts/cleanup", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+  const data = await res.json();
+  alert(`Cleanup complete. Removed ${data.removed} expired artifact(s).`);
+  loadArtifacts();
+}
+loadArtifacts();
+</script>
+{% endblock %}

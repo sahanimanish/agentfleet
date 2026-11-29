@@ -1,0 +1,70 @@
+# Agent Fleet Foundry - Master Configuration
+app:
+  name: "AgentFleetFoundry"
+  assistant_name: "AgentFleet Assistant"
+  host: "127.0.0.1"
+  port: 5000
+  workspace_root: "./workspace"
+  upload_dir: "./workspace/uploads"
+  artifact_cleanup_interval_minutes: 60
+  artifact_retention_days: 30
+
+llm:
+  provider: "gemini_api" # Uses GEMINI_API_KEY or GOOGLE_API_KEY
+  model: "gemini-4-hydrogen"
+  available_models:
+    - "gemini-2.5-flash"
+    - "gemini-2.5-pro"
+    - "gemini-2.5-flash-lite"
+    - "gemini-2.0-flash"
+  thinking:
+    include_thoughts: true
+    level: "" # minimal / low / medium / high (for Gemini 3+ models)
+    budget: null # integer token budget (0 disables, -1 automatic)
+  worker:
+    model: "gemini-4-hydrogen"
+    thinking_level: ""
+    thinking_budget: null
+
+budgets:
+  max_agents: 10
+  max_depth: 3
+  max_tokens_per_run: 500000
+  max_cost_per_run_usd: 5.0
+  max_tool_calls_per_turn: 20 # 0 disables the cap
+
+features:
+  clarify:
+    enabled: true
+  compaction:
+    enabled: true
+    max_history_events: 40
+    keep_recent_events: 12
+  swarm:
+    enabled: true
+    max_parallel_agents: 20
+  workflow:
+    enabled: true
+    max_parallel_agents: 20
+  expert:
+    enabled: true
+  goal:
+    enabled: true
+    max_rounds: 2
+    require_approval: true
+  hitl:
+    enabled: true
+    sensitive_tools:
+      - "delete_file"
+      - "send_email"
+      - "run_shell"
+  scheduler:
+    enabled: true
+    timezone: "UTC"
+    min_interval_minutes: 15
+    allowed_recipient_domains: [] # empty allows all configured recipients
+
+paths:
+  agents_dir: "./agents"
+  skills_dir: "./skills"
+  mcp_servers_file: "./servers/mcp_servers.json"

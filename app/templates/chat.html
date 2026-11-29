@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Task Chat{% endblock %}
+{% block topbar_title %}Task Chat{% endblock %}
+{% block topbar_actions %}
+  <button class="btn btn-sm" id="newChatBtn">+ New Chat</button>
+  <a class="btn btn-sm" href="/config">Model: {{ config.llm.model }}</a>
+{% endblock %}
+
+{% block content %}
+<div class="chat-split">
+  <div class="chat-column">
+    <div class="chat-scroll" id="chatScroll">
+      <div class="chat-inner" id="chatMessages">
+        <div class="welcome-view" id="welcomeView">
+          <div class="welcome-orb">✦</div>
+          <div class="welcome-subtitle">{{ assistant_name }}</div>
+          <h1 class="welcome-title">How can I help you today?</h1>
+          <div class="starter-grid">
+            <button class="starter-card" data-prompt="Draft a polished executive project brief and quarterly report in PDF format under outputs/.">
+              <div class="starter-icon">📄</div>
+              <div>
+                <h4>Draft a report</h4>
+                <p>A Word or PDF report from my notes</p>
+              </div>
+            </button>
+            <button class="starter-card" data-prompt="/workflow Plan a multi-phase software launch with milestones, owners, and risks.">
+              <div class="starter-icon">📋</div>
+              <div>
+                <h4>Plan a project</h4>
+                <p>Break the work into phases and tasks</p>
+              </div>
+            </button>
+            <button class="starter-card" data-prompt="Write and run Python to compute SaaS cohort retention metrics and visualize them.">
+              <div class="starter-icon">🧮</div>
+              <div>
+                <h4>Run a calculation</h4>
+                <p>Write and run Python for an exact answer</p>
+              </div>
+            </button>
+            <button class="starter-card" data-prompt="/visual Design a sample Executive SaaS & Business Performance Dashboard using render_inline_html.">
+              <div class="starter-icon">📊</div>
+              <div>
+                <h4>Analyse my spreadsheet</h4>
+                <p>Upload an Excel or CSV file and get the key numbers</p>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer-wrap">
+      <div class="composer-box">
+        <div class="slash-menu" id="slashMenu"></div>
+        <input type="file" id="uploadInput" hidden />
+        <button class="icon-btn" id="uploadBtn" title="Upload reference file" style="color:#475569; font-size:18px;">+</button>
+        <textarea
+          class="composer-input"
+          id="promptInput"
+          rows="1"
+          placeholder="What can I help you with today? Type / for response styles"
+        ></textarea>
+        <button class="circle-btn primary" id="sendBtn" title="Send">➤</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Split-pane Artifact Preview Drawer -->
+  <aside class="preview-drawer" id="previewDrawer">
+    <div class="drawer-header">
+      <div>
+        <strong id="drawerFilename">artifact</strong>
+        <span class="badge" id="drawerVersionBadge">v1</span>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <a class="btn btn-sm" id="drawerDownloadBtn" href="#" download>⬇ Download</a>
+        <button class="icon-btn" id="drawerCloseBtn" style="color:#475569;">✕</button>
+      </div>
+    </div>
+    <div class="drawer-tabs">
+      <div class="drawer-tab active" data-tab="preview">Preview</div>
+      <div class="drawer-tab" data-tab="details">Details</div>
+      <div class="drawer-tab" data-tab="versions">Versions</div>
+      <div class="drawer-tab" data-tab="activity">Activity</div>
+    </div>
+    <div class="drawer-content" id="drawerContent"></div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% endblock %}

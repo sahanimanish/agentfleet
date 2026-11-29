@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Sessions{% endblock %}
+{% block topbar_title %}Sessions{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-inner">
+    <div class="page-header">
+      <h1>Chat Sessions</h1>
+      <a class="btn btn-primary" href="/chat?session_id=" onclick="localStorage.removeItem('aff_session_id');">+ New Session</a>
+    </div>
+    <div id="sessionsList"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadSessions() {
+  const res = await fetch("/api/sessions");
+  const data = await res.json();
+  const root = document.getElementById("sessionsList");
+  const items = data.sessions || [];
+  if (!items.length) {
+    root.innerHTML = `<div class="card">No sessions yet. Start a conversation in <a href="/chat">Task Chat</a>.</div>`;
+    return;
+  }
+  root.innerHTML = items.map(s => `
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <strong>${s.title}</strong>
+        <div style="font-size:12px; color:#64748b; margin-top:4px;">
+          ID: <code>${s.session_id}</code> · Messages: ${s.message_count} · Tokens: ${s.tokens?.total_tokens || 0} · Status: <span class="badge">${s.status}</span>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <a class="btn btn-sm btn-primary" href="/chat?session_id=${encodeURIComponent(s.session_id)}">Open</a>
+        <button class="btn btn-sm btn-danger" onclick="delSession('${s.session_id}')">Delete</button>
+      </div>
+    </div>
+  `).join("");
+}
+async function delSession(id) {
+  await fetch(`/api/session/${encodeURIComponent(id)}`, { method: "DELETE" });
+  loadSessions();
+}
+loadSessions();
+</script>
+{% endblock %}

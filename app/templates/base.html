@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ app_name }}{% block title_suffix %}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <a class="brand" href="/chat">
+          <span class="brand-badge">AFF</span>
+          <span>{{ app_name }}</span>
+        </a>
+        <button class="icon-btn" id="sidebarCloseBtn" title="Collapse sidebar">✕</button>
+      </div>
+
+      <div class="nav-section-label">Main</div>
+      <nav class="nav-list">
+        <a class="nav-item {% if active_page == 'chat' %}active{% endif %}" href="/chat">
+          <span class="nav-item-left">💬 Task Chat</span>
+        </a>
+        <a class="nav-item {% if active_page == 'sessions' %}active{% endif %}" href="/sessions">
+          <span class="nav-item-left">🗂️ Sessions</span>
+        </a>
+        <a class="nav-item {% if active_page == 'artifacts' %}active{% endif %}" href="/artifacts">
+          <span class="nav-item-left">📄 Artifacts</span>
+        </a>
+        <a class="nav-item {% if active_page == 'workflows' %}active{% endif %}" href="/workflows">
+          <span class="nav-item-left">🔀 Workflows</span>
+        </a>
+        <a class="nav-item {% if active_page == 'schedules' %}active{% endif %}" href="/schedules">
+          <span class="nav-item-left">📅 Schedules</span>
+        </a>
+      </nav>
+
+      <div class="nav-section-label">Configuration</div>
+      <nav class="nav-list">
+        <a class="nav-item {% if active_page == 'agents' %}active{% endif %}" href="/agents">
+          <span class="nav-item-left">🤖 Agents</span>
+          <span class="nav-badge" id="navAgentCount">{{ agent_count }}</span>
+        </a>
+        <a class="nav-item {% if active_page == 'skills' %}active{% endif %}" href="/skills">
+          <span class="nav-item-left">⚡ Skills</span>
+          <span class="nav-badge" id="navSkillCount">{{ skill_count }}</span>
+        </a>
+        <a class="nav-item {% if active_page == 'mcp' %}active{% endif %}" href="/mcp">
+          <span class="nav-item-left">🔌 MCP Clients</span>
+        </a>
+        <a class="nav-item {% if active_page == 'config' %}active{% endif %}" href="/config">
+          <span class="nav-item-left">⚙️ Configuration</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div>
+          <span class="status-dot {{ 'ok' if config.llm.api_key_configured else 'warn' }}"></span>
+          <span>{{ 'Gemini API Connected' if config.llm.api_key_configured else 'API Key Needed' }}</span>
+        </div>
+        <div style="margin-top:4px; color:#94a3b8;">Model: {{ config.llm.model }}</div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="sidebarOpenBtn" title="Toggle sidebar" style="color:#475569;">☰</button>
+          <span>{% block topbar_title %}{{ assistant_name }}{% endblock %}</span>
+        </div>
+        <div class="topbar-actions">
+          {% block topbar_actions %}
+          <a class="btn btn-sm" href="/config">Model: {{ config.llm.model }}</a>
+          {% endblock %}
+        </div>
+      </header>
+
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+
+  <script>
+    const sidebar = document.getElementById("sidebar");
+    document.getElementById("sidebarCloseBtn")?.addEventListener("click", () => {
+      sidebar.classList.add("collapsed");
+    });
+    document.getElementById("sidebarOpenBtn")?.addEventListener("click", () => {
+      sidebar.classList.toggle("collapsed");
+    });
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "servers": [
+    {
+      "name": "filesystem-workspace",
+      "description": "Local workspace file operations server",
+      "transport": "stdio",
+      "command": "python",
+      "args": ["-m", "app.tools.mcp_stub"],
+      "url": "",
+      "enabled": false,
+      "headers": {}
+    }
+  ]
+}

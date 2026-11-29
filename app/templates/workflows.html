@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Workflows{% endblock %}
+{% block topbar_title %}Workflows{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-inner">
+    <div class="page-header">
+      <h1>Saved Workflow & Swarm Templates</h1>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Save New Workflow Template</h3>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">Template Name</label>
+          <input class="input" id="wfName" placeholder="e.g. quarterly_competitor_brief" />
+        </div>
+        <div>
+          <label class="field-label">Mode</label>
+          <select class="select" id="wfMode">
+            <option value="workflow">/workflow (ordered stages)</option>
+            <option value="swarm">/swarm (parallel workers)</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label class="field-label">Description</label>
+        <input class="input" id="wfDesc" placeholder="Brief description of what this template produces" />
+      </div>
+      <div style="margin-top:10px;">
+        <label class="field-label">Prompt Template (use {% raw %}{{input_name}}{% endraw %} for dynamic inputs)</label>
+        <textarea class="textarea" id="wfPrompt" rows="3" placeholder="/workflow Research {% raw %}{{company}}{% endraw %} for {% raw %}{{quarter}}{% endraw %} and write an executive PDF report."></textarea>
+      </div>
+      <button class="btn btn-primary" style="margin-top:12px;" onclick="saveTemplate()">Save Template</button>
+    </div>
+
+    <div id="wfList"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadTemplates() {
+  const res = await fetch("/api/workflow-templates");
+  const data = await res.json();
+  const root = document.getElementById("wfList");
+  const items = data.templates || [];
+  if (!items.length) {
+    root.innerHTML = `<div class="card">No saved workflow templates yet.</div>`;
+    return;
+  }
+  root.innerHTML = items.map(t => `
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>${t.name}</strong> <span class="badge">${t.mode}</span>
+          <div style="font-size:12.5px; color:#64748b; margin-top:4px;">${t.description || t.goal || ""}</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-sm btn-primary" onclick='runTemplate(${JSON.stringify(t)})'>▶ Run in Chat</button>
+          <button class="btn btn-sm btn-danger" onclick="delTemplate('${t.name}')">Delete</button>
+        </div>
+      </div>
+      <pre style="background:#f8fafc; padding:8px; border-radius:6px; font-size:12px; margin-top:10px;">${t.prompt_template || t.goal}</pre>
+    </div>
+  `).join("");
+}
+async function saveTemplate() {
+  await fetch("/api/workflow-templates", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: document.getElementById("wfName").value,
+      mode: document.getElementById("wfMode").value,
+      description: document.getElementById("wfDesc").value,
+      prompt_template: document.getElementById("wfPrompt").value,
+    }),
+  });
+  loadTemplates();
+}
+async function runTemplate(tpl) {
+  const inputs = {};
+  for (const key of (tpl.inputs || [])) {
+    const val = prompt("Enter value for {{" + key + "}}:");
+    if (val === null) return;
+    inputs[key] = val;
+  }
+  const res = await fetch(`/api/workflow-templates/${encodeURIComponent(tpl.name)}/run-prompt`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inputs }),
+  });
+  const data = await res.json();
+  window.location.href = `/chat?prompt=${encodeURIComponent(data.prompt || "")}`;
+}
+async function delTemplate(name) {
+  await fetch(`/api/workflow-templates/${encodeURIComponent(name)}`, { method: "DELETE" });
+  loadTemplates();
+}
+loadTemplates();
+</script>
+{% endblock %}

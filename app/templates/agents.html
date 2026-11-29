@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Agents{% endblock %}
+{% block topbar_title %}Agents{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-inner">
+    <div class="page-header">
+      <h1>Specialist Agents</h1>
+      <div>
+        <input type="file" id="agentFile" accept=".md" hidden onchange="uploadAgentFile()" />
+        <button class="btn btn-primary" onclick="document.getElementById('agentFile').click()">+ Upload .md Agent</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Create Specialist Agent</h3>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">Agent Slug</label>
+          <input class="input" id="agName" placeholder="e.g. sanctions_reviewer" />
+        </div>
+        <div>
+          <label class="field-label">Description</label>
+          <input class="input" id="agDesc" placeholder="Reviews documents against compliance rules" />
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label class="field-label">Instructions</label>
+        <textarea class="textarea" id="agInstr" rows="3" placeholder="You are a specialist agent..."></textarea>
+      </div>
+      <button class="btn btn-primary" style="margin-top:10px;" onclick="createAgent()">Save Agent</button>
+    </div>
+
+    <div id="agentsList"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const AVAILABLE_MODELS = {{ config.llm.available_models | tojson }};
+
+async function loadAgents() {
+  const res = await fetch("/api/agents");
+  const data = await res.json();
+  const items = data.agents || [];
+  document.getElementById("navAgentCount").textContent = items.length;
+  const root = document.getElementById("agentsList");
+  root.innerHTML = items.map(a => `
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>${a.name}</strong>
+          <span class="badge ${a.enabled ? 'green' : ''}">${a.enabled ? 'Enabled' : 'Disabled'}</span>
+          <div style="font-size:13px; color:#64748b; margin-top:4px;">${a.description}</div>
+          <div style="font-size:12px; color:#94a3b8; margin-top:4px;">Tools: ${(a.tools || []).join(", ") || "All"}</div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <select class="select" style="width:auto;" onchange="setAgentModel('${a.name}', this.value)">
+            <option value="">Default worker model</option>
+            ${AVAILABLE_MODELS.map(m => `<option value="${m}" ${a.model === m ? 'selected' : ''}>${m}</option>`).join("")}
+          </select>
+          <button class="btn btn-sm" onclick="toggleAgent('${a.name}', ${!a.enabled})">${a.enabled ? 'Disable' : 'Enable'}</button>
+          <button class="btn btn-sm btn-danger" onclick="delAgent('${a.name}')">Delete</button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+async function createAgent() {
+  await fetch("/api/agents/upload", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: document.getElementById("agName").value,
+      description: document.getElementById("agDesc").value,
+      instruction: document.getElementById("agInstr").value,
+    }),
+  });
+  loadAgents();
+}
+async function uploadAgentFile() {
+  const f = document.getElementById("agentFile").files[0];
+  if (!f) return;
+  const form = new FormData();
+  form.append("file", f);
+  await fetch("/api/agents/upload", { method: "POST", body: form });
+  loadAgents();
+}
+async function toggleAgent(name, enabled) {
+  await fetch(`/api/agent/${encodeURIComponent(name)}/toggle`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({enabled}) });
+  loadAgents();
+}
+async function setAgentModel(name, model) {
+  await fetch(`/api/agent/${encodeURIComponent(name)}/model`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({model}) });
+}
+async function delAgent(name) {
+  await fetch(`/api/agent/${encodeURIComponent(name)}`, { method: "DELETE" });
+  loadAgents();
+}
+loadAgents();
+</script>
+{% endblock %}

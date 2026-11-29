@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Schedules{% endblock %}
+{% block topbar_title %}Schedules{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-inner">
+    <div class="page-header">
+      <h1>Scheduled Tasks</h1>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Create Schedule</h3>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">Name</label>
+          <input class="input" id="scName" placeholder="Morning Market Digest" />
+        </div>
+        <div>
+          <label class="field-label">Cadence</label>
+          <select class="select" id="scCadence">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="interval">Every N Minutes (min 15)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Interval (minutes) / Time (HH:MM UTC)</label>
+          <input class="input" id="scTime" value="09:00" />
+        </div>
+        <div>
+          <label class="field-label">Recipient Email (optional)</label>
+          <input class="input" id="scEmail" placeholder="team@example.com" />
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label class="field-label">Prompt</label>
+        <textarea class="textarea" id="scPrompt" rows="2" placeholder="Summarize workspace metrics and save outputs/daily_summary.md"></textarea>
+      </div>
+      <button class="btn btn-primary" style="margin-top:12px;" onclick="createSchedule()">Add Schedule</button>
+    </div>
+
+    <div id="scList"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadSchedules() {
+  const res = await fetch("/api/schedules");
+  const data = await res.json();
+  const root = document.getElementById("scList");
+  const items = data.schedules || [];
+  if (!items.length) {
+    root.innerHTML = `<div class="card">No schedules configured yet.</div>`;
+    return;
+  }
+  root.innerHTML = items.map(s => `
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <strong>${s.name}</strong>
+        <span class="badge ${s.enabled ? 'green' : ''}">${s.enabled ? 'Enabled' : 'Paused'}</span>
+        <span class="badge">${s.cadence}</span>
+        <div style="font-size:12.5px; color:#64748b; margin-top:4px;">${s.prompt}</div>
+        <div style="font-size:11.5px; color:#94a3b8; margin-top:3px;">Last run: ${s.last_run_at || 'Never'} (${s.last_status || '—'})</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-sm" onclick="toggleSched('${s.id}', ${!s.enabled})">${s.enabled ? 'Pause' : 'Enable'}</button>
+        <button class="btn btn-sm btn-primary" onclick="runNow('${s.id}')">▶ Run Now</button>
+        <button class="btn btn-sm btn-danger" onclick="delSched('${s.id}')">Delete</button>
+      </div>
+    </div>
+  `).join("");
+}
+async function createSchedule() {
+  const cadence = document.getElementById("scCadence").value;
+  const tv = document.getElementById("scTime").value;
+  await fetch("/api/schedules", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: document.getElementById("scName").value,
+      cadence,
+      time_of_day: tv.includes(":") ? tv : "09:00",
+      interval_minutes: /^\d+$/.test(tv) ? Number(tv) : 60,
+      recipient_email: document.getElementById("scEmail").value,
+      prompt: document.getElementById("scPrompt").value,
+    }),
+  });
+  loadSchedules();
+}
+async function toggleSched(id, enabled) {
+  await fetch(`/api/schedules/${id}/enabled`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({enabled}) });
+  loadSchedules();
+}
+async function runNow(id) {
+  await fetch(`/api/schedules/${id}/run`, { method:"POST" });
+  alert("Scheduled task triggered in background.");
+}
+async function delSched(id) {
+  await fetch(`/api/schedules/${id}`, { method:"DELETE" });
+  loadSchedules();
+}
+loadSchedules();
+</script>
+{% endblock %}

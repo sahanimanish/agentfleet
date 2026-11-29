@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title_suffix %} — MCP Clients{% endblock %}
+{% block topbar_title %}MCP Clients{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-inner">
+    <div class="page-header">
+      <h1>MCP Gateway Servers</h1>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Add MCP Server</h3>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">Name</label>
+          <input class="input" id="mcpName" placeholder="e.g. github-mcp" />
+        </div>
+        <div>
+          <label class="field-label">Transport</label>
+          <select class="select" id="mcpTransport">
+            <option value="stdio">stdio</option>
+            <option value="sse">sse</option>
+            <option value="http">streamable-http</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Command (stdio) or URL (sse/http)</label>
+          <input class="input" id="mcpTarget" placeholder="npx or https://..." />
+        </div>
+        <div>
+          <label class="field-label">Description</label>
+          <input class="input" id="mcpDesc" placeholder="What tools this server exposes" />
+        </div>
+      </div>
+      <button class="btn btn-primary" style="margin-top:12px;" onclick="addMcp()">Save MCP Server</button>
+    </div>
+
+    <div id="mcpList"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadMcp() {
+  const res = await fetch("/api/mcp/servers");
+  const data = await res.json();
+  const root = document.getElementById("mcpList");
+  const items = data.servers || [];
+  root.innerHTML = items.map(s => `
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <strong>${s.name}</strong>
+        <span class="badge">${s.transport}</span>
+        <span class="badge ${s.enabled ? 'green' : ''}">${s.enabled ? 'Enabled' : 'Disabled'}</span>
+        <div style="font-size:12.5px; color:#64748b; margin-top:4px;">${s.description || s.url || s.command}</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-sm" onclick="toggleMcp('${s.name}', ${!s.enabled})">${s.enabled ? 'Disable' : 'Enable'}</button>
+        <button class="btn btn-sm btn-danger" onclick="delMcp('${s.name}')">Delete</button>
+      </div>
+    </div>
+  `).join("") || `<div class="card">No MCP servers configured.</div>`;
+}
+async function addMcp() {
+  const tr = document.getElementById("mcpTransport").value;
+  const tgt = document.getElementById("mcpTarget").value;
+  await fetch("/api/mcp/servers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: document.getElementById("mcpName").value,
+      transport: tr,
+      command: tr === "stdio" ? tgt : "",
+      url: tr !== "stdio" ? tgt : "",
+      description: document.getElementById("mcpDesc").value,
+      enabled: true,
+    }),
+  });
+  loadMcp();
+}
+async function toggleMcp(name, enabled) {
+  await fetch(`/api/mcp/servers/${encodeURIComponent(name)}/toggle`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({enabled}) });
+  loadMcp();
+}
+async function delMcp(name) {
+  await fetch(`/api/mcp/servers/${encodeURIComponent(name)}`, { method: "DELETE" });
+  loadMcp();
+}
+loadMcp();
+</script>
+{% endblock %}
