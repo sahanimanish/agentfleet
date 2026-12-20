@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import threading
 import uuid
+from typing import Any
 
-from flask import Flask, Response, jsonify, request, stream_with_context
+from fastapi import APIRouter, FastAPI
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel
 
-from app.api.events import broker, stream_events
+from app.api.events import async_stream_events, broker
 from app.api.state import (
     cancel_run,
     get_task_status,
@@ -19,17 +22,41 @@ from app.api.state import (
 from app.orchestrator import Orchestrator
 
 
-def register_task_routes(app: Flask, orchestrator: Orchestrator) -> None:
-    """Register /api/task* and /api/status/<session_id> endpoints."""
+class TaskSubmitRequest(BaseModel):
+    task: str = ""
+    session_id: str | None = None
+    goal_decision: str | None = None
 
-    @app.post("/api/task")
-    def submit_task():
-        data = request.get_json(silent=True) or {}
-        task = str(data.get("task", "")).strip()
+
+class TaskCancelRequest(BaseModel):
+    session_id: str = ""
+
+
+class HitlResolveRequest(BaseModel):
+    request_id: str = ""
+    approved: bool = False
+
+
+class ClarifyResolveRequest(BaseModel):
+    question_id: str = ""
+    answer: str = ""
+
+
+class ToolLimitContinueRequest(BaseModel):
+    session_id: str = ""
+    approve: bool = True
+
+
+def register_task_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
+    """Register /api/task* and /api/status/{session_id} endpoints."""
+    router = APIRouter(tags=["tasks"])
+
+    @router.post("/api/task")
+    def submit_task(body: TaskSubmitRequest) -> Any:
+        task = body.task.strip()
         if not task:
-            return jsonify({"error": "Missing 'task' in request body."}), 400
-        session_id = str(data.get("session_id") or f"sess_{uuid.uuid4().hex[:12]}")
-        goal_decision = data.get("goal_decision")
+            return JSONResponse({"error": "Missing 'task' in request body."}, status_code=400)
+        session_id = body.session_id or f"sess_{uuid.uuid4().hex[:12]}"
 
         run = register_run(session_id, channel_id=f"sync_{session_id}")
         try:
@@ -38,22 +65,21 @@ def register_task_routes(app: Flask, orchestrator: Orchestrator) -> None:
                     task,
                     session_id=session_id,
                     cancel_event=run.cancel_event,
-                    goal_decision=goal_decision,
+                    goal_decision=body.goal_decision,
                 )
             )
             store_task(session_id, result)
-            return jsonify(result)
+            return result
         finally:
             unregister_run(session_id)
 
-    @app.post("/api/task/stream")
-    def submit_task_stream():
-        data = request.get_json(silent=True) or {}
-        task = str(data.get("task", "")).strip()
+    @router.post("/api/task/stream")
+    async def submit_task_stream(body: TaskSubmitRequest) -> Any:
+        task = body.task.strip()
         if not task:
-            return jsonify({"error": "Missing 'task' in request body."}), 400
-        session_id = str(data.get("session_id") or f"sess_{uuid.uuid4().hex[:12]}")
-        goal_decision = data.get("goal_decision")
+            return JSONResponse({"error": "Missing 'task' in request body."}, status_code=400)
+        session_id = body.session_id or f"sess_{uuid.uuid4().hex[:12]}"
+        goal_decision = body.goal_decision
 
         channel = broker.subscribe()
         run = register_run(session_id, channel_id=channel.channel_id)
@@ -89,57 +115,51 @@ def register_task_routes(app: Flask, orchestrator: Orchestrator) -> None:
             target=_worker, name=f"task-worker-{session_id}", daemon=True
         ).start()
 
-        return Response(
-            stream_with_context(stream_events(channel)),
-            status=200,
-            mimetype="text/event-stream",
+        return StreamingResponse(
+            async_stream_events(channel),
+            media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
                 "X-Accel-Buffering": "no",
             },
         )
 
-    @app.post("/api/task/cancel")
-    def cancel_task():
-        data = request.get_json(silent=True) or {}
-        session_id = str(data.get("session_id", "")).strip()
+    @router.post("/api/task/cancel")
+    def cancel_task(body: TaskCancelRequest) -> Any:
+        session_id = body.session_id.strip()
         if not session_id:
-            return jsonify({"error": "Missing 'session_id'."}), 400
+            return JSONResponse({"error": "Missing 'session_id'."}, status_code=400)
         cancelled = cancel_run(session_id)
-        return jsonify({"session_id": session_id, "cancelled": cancelled})
+        return {"session_id": session_id, "cancelled": cancelled}
 
-    @app.get("/api/status/<session_id>")
-    def task_status(session_id: str):
+    @router.get("/api/status/{session_id}")
+    def task_status(session_id: str) -> Any:
         status = get_task_status(session_id)
         session = orchestrator.get_session(session_id)
         status["session"] = session.summary_dict() if session else None
         status["pending_hitl"] = orchestrator.hitl_gate.list_pending(session_id)
         status["pending_clarify"] = orchestrator.clarify_manager.list_pending(session_id)
-        return jsonify(status)
+        return status
 
-    @app.post("/api/task/hitl")
-    def resolve_hitl():
-        data = request.get_json(silent=True) or {}
-        req_id = str(data.get("request_id", "")).strip()
-        approved = bool(data.get("approved", False))
-        ok = orchestrator.hitl_gate.resolve(req_id, approved)
-        return jsonify({"ok": ok, "request_id": req_id, "approved": approved})
+    @router.post("/api/task/hitl")
+    def resolve_hitl(body: HitlResolveRequest) -> Any:
+        req_id = body.request_id.strip()
+        ok = orchestrator.hitl_gate.resolve(req_id, body.approved)
+        return {"ok": ok, "request_id": req_id, "approved": body.approved}
 
-    @app.post("/api/task/clarify")
-    def resolve_clarify():
-        data = request.get_json(silent=True) or {}
-        q_id = str(data.get("question_id", "")).strip()
-        answer = str(data.get("answer", "")).strip()
-        ok = orchestrator.clarify_manager.submit_answer(q_id, answer)
-        return jsonify({"ok": ok, "question_id": q_id})
+    @router.post("/api/task/clarify")
+    def resolve_clarify(body: ClarifyResolveRequest) -> Any:
+        q_id = body.question_id.strip()
+        ok = orchestrator.clarify_manager.submit_answer(q_id, body.answer.strip())
+        return {"ok": ok, "question_id": q_id}
 
-    @app.post("/api/task/continue")
-    def resolve_tool_limit():
-        data = request.get_json(silent=True) or {}
-        session_id = str(data.get("session_id", "")).strip()
-        approve = bool(data.get("approve", True))
+    @router.post("/api/task/continue")
+    def resolve_tool_limit(body: ToolLimitContinueRequest) -> Any:
+        session_id = body.session_id.strip()
         session = orchestrator.get_session(session_id)
         if session is None:
-            return jsonify({"error": "Session not found"}), 404
-        ok = session.resume_tool_limit(approve)
-        return jsonify({"ok": ok, "session_id": session_id, "approve": approve})
+            return JSONResponse({"error": "Session not found"}, status_code=404)
+        ok = session.resume_tool_limit(body.approve)
+        return {"ok": ok, "session_id": session_id, "approve": body.approve}
+
+    app.include_router(router)

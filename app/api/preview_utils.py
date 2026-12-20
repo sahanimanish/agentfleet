@@ -6,7 +6,19 @@ import html
 from pathlib import Path
 from typing import Any
 
-import markdown
+
+def _render_markdown(raw: str) -> str:
+    try:
+        import markdown  # type: ignore
+
+        return markdown.markdown(raw, extensions=["tables", "fenced_code"])
+    except ImportError:
+        try:
+            from markdown_it import MarkdownIt  # type: ignore
+
+            return MarkdownIt("gfm-like").render(raw)
+        except Exception:
+            return f"<pre class='artifact-code-preview'><code>{html.escape(raw)}</code></pre>"
 
 
 def build_artifact_preview(path: Path, rel_path: str) -> dict[str, Any]:
@@ -47,14 +59,11 @@ def build_artifact_preview(path: Path, rel_path: str) -> dict[str, Any]:
 
     if ext == ".md":
         raw = path.read_text(encoding="utf-8", errors="replace")
-        rendered = markdown.markdown(
-            raw, extensions=["tables", "fenced_code"]
-        )
         return {
             "kind": "markdown",
             "path": rel_path,
             "url": file_url,
-            "html": rendered,
+            "html": _render_markdown(raw),
             "raw": raw,
         }
 

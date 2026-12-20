@@ -1,61 +1,77 @@
-"""UI page routes rendering Jinja templates with shared navigation context."""
+"""SPA UI serving routes for the built React frontend (with graceful fallback)."""
 
 from __future__ import annotations
 
-from flask import Flask, render_template
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.orchestrator import Orchestrator
 
-
-def _nav_context(orchestrator: Orchestrator, active_page: str) -> dict:
-    agents = orchestrator.template_loader.list_templates()
-    skills = orchestrator.skill_manager.list_skills()
-    return {
-        "active_page": active_page,
-        "app_name": orchestrator.config.app.name,
-        "assistant_name": orchestrator.config.app.assistant_name,
-        "agent_count": len(agents),
-        "skill_count": len(skills),
-        "config": orchestrator.config.to_public_dict(),
-    }
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_DIST_DIR = _PROJECT_ROOT / "frontend" / "dist"
 
 
-def register_ui_routes(app: Flask, orchestrator: Orchestrator) -> None:
-    """Register all HTML UI page routes."""
+def _dev_fallback_html(orchestrator: Orchestrator) -> str:
+    app_name = orchestrator.config.app.name
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{app_name}</title>
+  <style>
+    body {{
+      margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: #0d0f12; color: #e5e7eb; display: grid; place-items: center;
+      min-height: 100vh; padding: 24px;
+    }}
+    .card {{
+      max-width: 520px; background: #14171d; border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 16px; padding: 28px; box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    }}
+    h1 {{ margin: 0 0 8px; font-size: 20px; }}
+    p {{ color: #9ca3af; font-size: 14px; line-height: 1.6; }}
+    code {{
+      background: #1f242d; padding: 2px 6px; border-radius: 6px; font-size: 13px; color: #a5b4fc;
+    }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>{app_name} API is running</h1>
+    <p>Build the React frontend to serve it here:</p>
+    <p><code>cd frontend &amp;&amp; npm install &amp;&amp; npm run build</code></p>
+    <p>Interactive API docs are available at <a href="/docs" style="color:#818cf8">/docs</a>.</p>
+  </div>
+</body>
+</html>"""
 
-    @app.get("/")
-    @app.get("/chat")
-    def page_chat():
-        return render_template("chat.html", **_nav_context(orchestrator, "chat"))
 
-    @app.get("/sessions")
-    def page_sessions():
-        return render_template("sessions.html", **_nav_context(orchestrator, "sessions"))
+def register_ui_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
+    """Mount React static assets and register SPA fallback routes."""
+    assets_dir = _DIST_DIR / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
 
-    @app.get("/artifacts")
-    def page_artifacts():
-        return render_template("artifacts.html", **_nav_context(orchestrator, "artifacts"))
+    def _serve_spa():
+        index_file = _DIST_DIR / "index.html"
+        if index_file.exists():
+            return FileResponse(path=index_file, media_type="text/html")
+        return HTMLResponse(content=_dev_fallback_html(orchestrator))
 
-    @app.get("/workflows")
-    def page_workflows():
-        return render_template("workflows.html", **_nav_context(orchestrator, "workflows"))
-
-    @app.get("/schedules")
-    def page_schedules():
-        return render_template("schedules.html", **_nav_context(orchestrator, "schedules"))
-
-    @app.get("/agents")
-    def page_agents():
-        return render_template("agents.html", **_nav_context(orchestrator, "agents"))
-
-    @app.get("/skills")
-    def page_skills():
-        return render_template("skills.html", **_nav_context(orchestrator, "skills"))
-
-    @app.get("/mcp")
-    def page_mcp():
-        return render_template("mcp.html", **_nav_context(orchestrator, "mcp"))
-
-    @app.get("/config")
-    def page_config():
-        return render_template("config.html", **_nav_context(orchestrator, "config"))
+    for route_path in (
+        "/",
+        "/chat",
+        "/sessions",
+        "/artifacts",
+        "/workflows",
+        "/schedules",
+        "/agents",
+        "/skills",
+        "/mcp",
+        "/config",
+    ):
+        app.get(route_path, include_in_schema=False)(_serve_spa)

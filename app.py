@@ -1,4 +1,4 @@
-"""Flask entry point (`flask run` or `python app.py`)."""
+"""FastAPI entry point (`uvicorn app:app` or `python app.py`)."""
 
 from app.api.server import create_app, main
 

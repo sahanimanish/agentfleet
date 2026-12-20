@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from flask import Flask, jsonify
+from typing import Any
+
+from fastapi import APIRouter, FastAPI
 
 from app.agents.style_directives import list_directives
 from app.orchestrator import Orchestrator
 
 
-def register_directive_routes(app: Flask, orchestrator: Orchestrator) -> None:
+def register_directive_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
     """Register GET /api/directives."""
+    router = APIRouter(tags=["directives"])
 
-    @app.get("/api/directives")
-    def get_directives():
-        return jsonify({"directives": list_directives()})
+    @router.get("/api/directives")
+    def get_directives() -> Any:
+        return {"directives": list_directives()}
+
+    app.include_router(router)

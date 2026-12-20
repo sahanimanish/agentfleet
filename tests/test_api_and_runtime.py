@@ -1,12 +1,13 @@
-"""Comprehensive test suite for Agent Fleet Foundry core modules and Flask API."""
+"""Comprehensive test suite for Agent Fleet Foundry core modules and FastAPI API."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-import pytest
+from fastapi.testclient import TestClient
 
+import pytest
 from app.agents.style_directives import list_directives, parse_task_directives
 from app.agents.template_loader import AgentTemplateLoader
 from app.api.server import create_app
@@ -56,9 +57,8 @@ def tmp_config(tmp_path: Path) -> AppConfig:
 
 @pytest.fixture()
 def client(tmp_config: AppConfig):
-    flask_app = create_app(config=tmp_config, start_jobs=False)
-    flask_app.config["TESTING"] = True
-    with flask_app.test_client() as test_client:
+    api_app = create_app(config=tmp_config, start_jobs=False)
+    with TestClient(api_app) as test_client:
         yield test_client
 
 
@@ -117,29 +117,29 @@ def test_ui_and_health_routes(client):
         res = client.get(path)
         assert res.status_code == 200, f"UI page {path} failed"
 
-    health = client.get("/api/health").get_json()
+    health = client.get("/api/health").json()
     assert health["status"] == "ok"
     assert health["provider"] == "gemini_api"
 
 
 def test_agent_skill_mcp_config_routes(client):
     # Agents
-    agents = client.get("/api/agents").get_json()["agents"]
+    agents = client.get("/api/agents").json()["agents"]
     assert len(agents) == 2
 
     res = client.post("/api/agent/coder/toggle", json={"enabled": False})
     assert res.status_code == 200
-    assert res.get_json()["enabled"] is False
+    assert res.json()["enabled"] is False
 
     res = client.post("/api/agent/coder/model", json={"model": "gemini-2.5-pro"})
     assert res.status_code == 200
-    assert res.get_json()["model"] == "gemini-2.5-pro"
+    assert res.json()["model"] == "gemini-2.5-pro"
 
     # Skills
-    skills = client.get("/api/skills").get_json()["skills"]
+    skills = client.get("/api/skills").json()["skills"]
     assert len(skills) == 1
     assert client.get("/api/skill/sample_skill").status_code == 200
-    assert client.post("/api/skill/sample_skill/toggle", json={"enabled": False}).get_json()["enabled"] is False
+    assert client.post("/api/skill/sample_skill/toggle", json={"enabled": False}).json()["enabled"] is False
 
     # MCP servers
     res = client.post(
@@ -147,7 +147,7 @@ def test_agent_skill_mcp_config_routes(client):
         json={"name": "test-mcp", "transport": "stdio", "command": "echo", "enabled": True},
     )
     assert res.status_code == 201
-    assert client.post("/api/agent/coder/mcp", json={"servers": ["test-mcp"]}).get_json()["mcp_servers"] == ["test-mcp"]
+    assert client.post("/api/agent/coder/mcp", json={"servers": ["test-mcp"]}).json()["mcp_servers"] == ["test-mcp"]
     assert client.post("/api/mcp/servers/test-mcp/toggle").status_code == 200
     assert client.delete("/api/mcp/servers/test-mcp").status_code == 200
 
@@ -155,7 +155,7 @@ def test_agent_skill_mcp_config_routes(client):
     assert client.post("/api/config/model", json={"model": "gemini-2.5-pro"}).status_code == 200
     assert client.post("/api/config/swarm", json={"enabled": False, "max_parallel_agents": 8}).status_code == 200
     assert client.post("/api/config/goal", json={"max_rounds": 3, "require_approval": False}).status_code == 200
-    cfg = client.get("/api/config").get_json()
+    cfg = client.get("/api/config").json()
     assert cfg["llm"]["model"] == "gemini-2.5-pro"
     assert cfg["features"]["swarm"]["max_parallel_agents"] == 8
     assert cfg["features"]["goal"]["max_rounds"] == 3
@@ -168,8 +168,8 @@ def test_workflow_schedule_artifact_upload_routes(client):
         json={"title": "KPI Card", "html": "<div>$284,500</div>", "path": "outputs/kpi.html"},
     )
     assert res.status_code == 201
-    assert client.get("/api/artifacts").get_json()["artifacts"]
-    preview = client.get("/api/artifacts/preview/outputs/kpi.html").get_json()
+    assert client.get("/api/artifacts").json()["artifacts"]
+    preview = client.get("/api/artifacts/preview/outputs/kpi.html").json()
     assert preview["kind"] == "html"
     assert client.get("/api/files/outputs/kpi.html").status_code == 200
 
@@ -183,11 +183,11 @@ def test_workflow_schedule_artifact_upload_routes(client):
         },
     )
     assert wf.status_code == 201
-    assert wf.get_json()["template"]["inputs"] == ["company", "quarter"]
+    assert wf.json()["template"]["inputs"] == ["company", "quarter"]
     rendered = client.post(
         "/api/workflow-templates/market_brief/run-prompt",
         json={"inputs": {"company": "ACME", "quarter": "Q4"}},
-    ).get_json()
+    ).json()
     assert "ACME" in rendered["prompt"] and "Q4" in rendered["prompt"]
 
     # Schedule CRUD
@@ -196,8 +196,8 @@ def test_workflow_schedule_artifact_upload_routes(client):
         json={"name": "Daily Digest", "prompt": "Summarize outputs", "cadence": "daily"},
     )
     assert sc.status_code == 201
-    sid = sc.get_json()["schedule"]["id"]
-    assert client.post(f"/api/schedules/{sid}/enabled", json={"enabled": False}).get_json()["schedule"]["enabled"] is False
+    sid = sc.json()["schedule"]["id"]
+    assert client.post(f"/api/schedules/{sid}/enabled", json={"enabled": False}).json()["schedule"]["enabled"] is False
     assert client.delete(f"/api/schedules/{sid}").status_code == 200
 
 
@@ -211,10 +211,10 @@ def test_task_stream_and_session_lifecycle(client, monkeypatch):
         json={"task": "Hello fleet", "session_id": "test_sess_1"},
     )
     assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
+    body = resp.text
     assert "event: done" in body
 
-    conv = client.get("/api/session/test_sess_1/conversation").get_json()
+    conv = client.get("/api/session/test_sess_1/conversation").json()
     assert len(conv["messages"]) == 2
     assert client.delete("/api/session/test_sess_1").status_code == 200
 
@@ -222,7 +222,7 @@ def test_task_stream_and_session_lifecycle(client, monkeypatch):
 def test_execute_python_workspace_and_artifact_serving(client, tmp_config: AppConfig):
     from app.tools.python_runner import build_python_tools
 
-    orch = client.application.extensions["orchestrator"]
+    orch = client.app.state.orchestrator
     emitted: list[dict] = []
     py_tools = build_python_tools(
         orch.artifact_store,
@@ -241,7 +241,7 @@ def test_execute_python_workspace_and_artifact_serving(client, tmp_config: AppCo
 
     served = client.get("/api/files/outputs/report.txt")
     assert served.status_code == 200
-    assert served.get_data(as_text=True) == "hello from workspace"
+    assert served.text == "hello from workspace"
 
 
 def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
@@ -253,7 +253,7 @@ def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
     )
     from app.agents.template_loader import resolve_tools_for_template
 
-    orch = client.application.extensions["orchestrator"]
+    orch = client.app.state.orchestrator
     session = orch.get_or_create_session("tool_check_sess")
     session._ensure_coordinator()
     tool_names = [

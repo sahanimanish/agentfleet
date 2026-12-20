@@ -2,42 +2,54 @@
 
 from __future__ import annotations
 
-from flask import Flask, jsonify, request
+from typing import Any
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.orchestrator import Orchestrator
 
 
-def register_mcp_routes(app: Flask, orchestrator: Orchestrator) -> None:
+def register_mcp_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
     """Register /api/mcp/servers* endpoints."""
+    router = APIRouter(tags=["mcp"])
 
-    @app.get("/api/mcp/servers")
-    def list_mcp_servers():
-        return jsonify({"servers": orchestrator.mcp_manager.list_servers()})
+    @router.get("/api/mcp/servers")
+    def list_mcp_servers() -> Any:
+        return {"servers": orchestrator.mcp_manager.list_servers()}
 
-    @app.post("/api/mcp/servers")
-    def add_mcp_server():
-        data = request.get_json(silent=True) or {}
+    @router.post("/api/mcp/servers")
+    async def add_mcp_server(request: Request) -> Any:
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
         try:
             entry = orchestrator.mcp_manager.add_or_update_server(data)
             orchestrator.invalidate_all_sessions()
-            return jsonify({"server": entry}), 201
+            return JSONResponse({"server": entry}, status_code=201)
         except ValueError as exc:
-            return jsonify({"error": str(exc)}), 400
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
-    @app.post("/api/mcp/servers/<name>/toggle")
-    def toggle_mcp_server(name: str):
-        data = request.get_json(silent=True) or {}
+    @router.post("/api/mcp/servers/{name}/toggle")
+    async def toggle_mcp_server(name: str, request: Request) -> Any:
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
         enabled = data.get("enabled")
         srv = orchestrator.mcp_manager.toggle_server(name, enabled=enabled)
         if srv is None:
-            return jsonify({"error": f"MCP server '{name}' not found"}), 404
+            return JSONResponse({"error": f"MCP server '{name}' not found"}, status_code=404)
         orchestrator.invalidate_all_sessions()
-        return jsonify({"server": srv})
+        return {"server": srv}
 
-    @app.delete("/api/mcp/servers/<name>")
-    def delete_mcp_server(name: str):
+    @router.delete("/api/mcp/servers/{name}")
+    def delete_mcp_server(name: str) -> Any:
         ok = orchestrator.mcp_manager.delete_server(name)
         if not ok:
-            return jsonify({"error": f"MCP server '{name}' not found"}), 404
+            return JSONResponse({"error": f"MCP server '{name}' not found"}, status_code=404)
         orchestrator.invalidate_all_sessions()
-        return jsonify({"deleted": True, "name": name})
+        return {"deleted": True, "name": name}
+
+    app.include_router(router)

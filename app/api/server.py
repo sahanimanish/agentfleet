@@ -1,11 +1,14 @@
-"""Flask application factory (`create_app`) and server entrypoint (`main`)."""
+"""FastAPI application factory (`create_app`) and Uvicorn entrypoint (`main`)."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from contextlib import asynccontextmanager
+from typing import Any
 
+import uvicorn
 from dotenv import load_dotenv
-from flask import Flask, jsonify
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api._platform_context import get_platform_context
 from app.api.agent_routes import register_agent_routes
@@ -26,69 +29,99 @@ from app.models.config import AppConfig
 from app.orchestrator import Orchestrator
 
 
-def _register_health_route(app: Flask, orchestrator: Orchestrator) -> None:
-    @app.get("/api/health")
-    def health_check():
+def _register_health_route(app: FastAPI, orchestrator: Orchestrator) -> None:
+    @app.get("/api/health", tags=["system"])
+    def health_check() -> dict[str, Any]:
         ctx = get_platform_context(orchestrator.config)
-        return jsonify({"status": "ok", **ctx})
+        return {"status": "ok", **ctx}
 
 
 def create_app(
     config: AppConfig | None = None,
     *,
     start_jobs: bool = True,
-) -> Flask:
-    """Create and configure the Flask application with all 13 route modules."""
+) -> FastAPI:
+    """Create and configure the FastAPI application with all API and SPA routes."""
     load_dotenv()
-
-    app_dir = Path(__file__).resolve().parent.parent
-    flask_app = Flask(
-        __name__,
-        template_folder=str(app_dir / "templates"),
-        static_folder=str(app_dir / "static"),
-    )
-    flask_app.config["JSON_SORT_KEYS"] = False
 
     orchestrator = Orchestrator(config=config)
     scheduler = create_scheduler(orchestrator)
+    cleanup_job: ArtifactCleanupJob | None = None
 
-    # Registration order: UI routes first, health check last
-    register_ui_routes(flask_app, orchestrator)
-    register_task_routes(flask_app, orchestrator)
-    register_session_routes(flask_app, orchestrator)
-    register_agent_routes(flask_app, orchestrator)
-    register_skill_routes(flask_app, orchestrator)
-    register_config_routes(flask_app, orchestrator)
-    register_directive_routes(flask_app, orchestrator)
-    register_mcp_routes(flask_app, orchestrator)
-    register_artifact_routes(flask_app, orchestrator)
-    register_upload_routes(flask_app, orchestrator)
-    register_workflow_template_routes(flask_app, orchestrator)
-    register_schedule_routes(flask_app, scheduler)
-    _register_health_route(flask_app, orchestrator)
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        nonlocal cleanup_job
+        if start_jobs:
+            cleanup_job = ArtifactCleanupJob(
+                orchestrator.artifact_store,
+                interval_minutes=orchestrator.config.app.artifact_cleanup_interval_minutes,
+                retention_days=orchestrator.config.app.artifact_retention_days,
+            )
+            cleanup_job.start()
+            scheduler.start()
+            _app.state.cleanup_job = cleanup_job
+        yield
+        if start_jobs:
+            try:
+                scheduler.stop()
+            except Exception:
+                pass
+            if cleanup_job is not None:
+                try:
+                    cleanup_job.stop()
+                except Exception:
+                    pass
 
-    if start_jobs:
-        cleanup_job = ArtifactCleanupJob(
-            orchestrator.artifact_store,
-            interval_minutes=orchestrator.config.app.artifact_cleanup_interval_minutes,
-            retention_days=orchestrator.config.app.artifact_retention_days,
-        )
-        cleanup_job.start()
-        scheduler.start()
-        flask_app.extensions["cleanup_job"] = cleanup_job
+    api_app = FastAPI(
+        title=orchestrator.config.app.name,
+        description="Modular Multi-Agent Orchestrator Platform powered by Google ADK, Gemini API, and FastAPI",
+        version="0.2.0",
+        lifespan=lifespan,
+    )
 
-    flask_app.extensions["orchestrator"] = orchestrator
-    flask_app.extensions["scheduler"] = scheduler
-    return flask_app
+    # Allow local Vite dev server during development
+    api_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Attach shared runtime objects for routes and tests
+    api_app.state.orchestrator = orchestrator
+    api_app.state.scheduler = scheduler
+
+    # Registration order: API routes first, health check, then SPA UI routes
+    register_task_routes(api_app, orchestrator)
+    register_session_routes(api_app, orchestrator)
+    register_agent_routes(api_app, orchestrator)
+    register_skill_routes(api_app, orchestrator)
+    register_config_routes(api_app, orchestrator)
+    register_directive_routes(api_app, orchestrator)
+    register_mcp_routes(api_app, orchestrator)
+    register_artifact_routes(api_app, orchestrator)
+    register_upload_routes(api_app, orchestrator)
+    register_workflow_template_routes(api_app, orchestrator)
+    register_schedule_routes(api_app, scheduler)
+    _register_health_route(api_app, orchestrator)
+    register_ui_routes(api_app, orchestrator)
+
+    return api_app
 
 
 def main() -> None:
-    """Run the Agent Fleet Foundry Flask server."""
-    flask_app = create_app()
-    orch: Orchestrator = flask_app.extensions["orchestrator"]
-    flask_app.run(
+    """Run the Agent Fleet Foundry FastAPI server via Uvicorn."""
+    api_app = create_app()
+    orch: Orchestrator = api_app.state.orchestrator
+    uvicorn.run(
+        api_app,
         host=orch.config.app.host,
         port=orch.config.app.port,
-        debug=False,
-        threaded=True,
+        log_level="info",
     )
