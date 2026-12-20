@@ -4,9 +4,12 @@ import {
   ArrowUp,
   BarChart3,
   Calculator,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
+  Copy,
   Download,
   Eye,
   FileText,
@@ -14,6 +17,7 @@ import {
   ListTodo,
   Paperclip,
   Plus,
+  RotateCcw,
   ShieldAlert,
   Sparkles,
   Square,
@@ -280,6 +284,12 @@ export function ChatPage() {
   const [streaming, setStreaming] = useState(false);
   const [directives, setDirectives] = useState<DirectiveItem[]>([]);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [telemetry, setTelemetry] = useState<{
+    totalTokens: number;
+    costUsd?: number;
+    durationSec?: number | null;
+  } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -305,6 +315,7 @@ export function ChatPage() {
 
   useEffect(() => {
     apiJson<{
+      tokens?: { total_tokens?: number; estimated_cost_usd?: number };
       messages: Array<{
         role: 'user' | 'assistant';
         content: string;
@@ -323,8 +334,19 @@ export function ChatPage() {
           artifacts: m.artifacts,
         }));
         setMessages(loaded);
+        if (res.tokens?.total_tokens) {
+          setTelemetry({
+            totalTokens: res.tokens.total_tokens,
+            costUsd: res.tokens.estimated_cost_usd,
+          });
+        } else {
+          setTelemetry(null);
+        }
       })
-      .catch(() => setMessages([]));
+      .catch(() => {
+        setMessages([]);
+        setTelemetry(null);
+      });
   }, [sessionId]);
 
   // Smart auto-scroll: only follow new output if the user is already near the bottom,
@@ -532,7 +554,17 @@ export function ChatPage() {
                 answer?: string;
                 artifacts?: ArtifactMeta[];
                 steps?: StepItem[];
+                duration_sec?: number | null;
+                tokens?: { total_tokens?: number; estimated_cost_usd?: number };
+                budget?: { cost_usd?: number };
               };
+              if (res.tokens?.total_tokens || res.duration_sec != null) {
+                setTelemetry({
+                  totalTokens: res.tokens?.total_tokens ?? 0,
+                  costUsd: res.budget?.cost_usd ?? res.tokens?.estimated_cost_usd,
+                  durationSec: res.duration_sec ?? null,
+                });
+              }
               updateAssistant(
                 (m) => ({
                   ...m,
@@ -866,6 +898,42 @@ export function ChatPage() {
                         </div>
                       </div>
                     )}
+                    {!msg.streaming && msg.content && (
+                      <div className="mt-2.5 flex items-center gap-1">
+                        <button
+                          onClick={() => {
+                            navigator.clipboard?.writeText(msg.content).then(() => {
+                              setCopiedId(msg.id);
+                              setTimeout(() => setCopiedId(null), 1500);
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+                          title="Copy response"
+                        >
+                          {copiedId === msg.id ? (
+                            <Check className="h-3 w-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
+                        </button>
+                        {messages[messages.length - 1]?.id === msg.id && !streaming && (
+                          <button
+                            onClick={() => {
+                              const prevUser = [...messages]
+                                .reverse()
+                                .find((item) => item.role === 'user');
+                              if (prevUser?.content) sendTask(prevUser.content);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+                            title="Regenerate response"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Regenerate</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )
@@ -973,9 +1041,23 @@ export function ChatPage() {
               </button>
             )}
           </div>
-          <div className="mt-1.5 flex items-center justify-between px-2 text-[11px] text-ink-muted">
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-2 text-[11px] text-ink-muted">
             <span>Enter to send · Shift+Enter for new line · Type / for directives</span>
-            <span className="font-mono">{config?.llm?.model ?? ''}</span>
+            <div className="flex items-center gap-2.5 font-mono">
+              {telemetry && telemetry.durationSec != null && (
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  {telemetry.durationSec}s
+                </span>
+              )}
+              {telemetry && telemetry.totalTokens > 0 && (
+                <span>{telemetry.totalTokens.toLocaleString()} tok</span>
+              )}
+              {telemetry && typeof telemetry.costUsd === 'number' && telemetry.costUsd > 0 && (
+                <span>${telemetry.costUsd.toFixed(4)}</span>
+              )}
+              <span>{config?.llm?.model ?? ''}</span>
+            </div>
           </div>
         </div>
       </div>

@@ -284,3 +284,31 @@ def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
     resolved_names = {fn.__name__ for fn in resolved}
     assert {"read_file", "write_file", "execute_python"}.issubset(resolved_names)
 
+    # Verify ADK 2.x AdkApp resumability config is enabled
+    assert session._runner.app.resumability_config.is_resumable is True
+
+
+def test_auto_chat_title_upload_limits_and_rate_limiter(client):
+    from app.agents.run_session import derive_chat_title
+    from app.api.rate_limit import SlidingWindowRateLimiter
+
+    # Auto title strips leading slash directives and truncates cleanly
+    assert derive_chat_title("/executive /brief Summarize Q3 revenue") == "Summarize Q3 revenue"
+    long_title = derive_chat_title("A " * 40)
+    assert long_title.endswith("…") and len(long_title) <= 56
+
+    # Upload validation: empty file rejected (400), filename sanitized (201)
+    empty = client.post("/api/uploads", files={"file": ("empty.txt", b"")})
+    assert empty.status_code == 400
+    ok = client.post("/api/uploads", files={"file": ("../../weird name?.txt", b"hello")})
+    assert ok.status_code == 201
+    assert "weird_name_.txt" in ok.json()["upload"]["path"]
+
+    # Rate limiter enforces sliding-window cap
+    limiter = SlidingWindowRateLimiter(max_requests=2, window_sec=60.0)
+    assert limiter.check("ip1")[0] is True
+    assert limiter.check("ip1")[0] is True
+    allowed, retry = limiter.check("ip1")
+    assert allowed is False and retry >= 1
+    assert limiter.check("ip2")[0] is True
+

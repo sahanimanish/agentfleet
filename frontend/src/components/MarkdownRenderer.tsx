@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide-react';
@@ -40,8 +40,6 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
 
 /**
  * Determine whether `content` currently ends inside an unclosed ```html / ```htm fence.
- * Closed HTML blocks earlier in the message stay rock-solid as interactive iframes while
- * only the trailing unclosed block displays the smooth live-building view.
  */
 function hasUnclosedHtmlFence(content: string): { open: boolean; lastHtmlBody: string } {
   const fenceRegex = /```([a-zA-Z0-9_-]*)/g;
@@ -83,6 +81,12 @@ function MarkdownRendererInner({
     [content, streaming]
   );
 
+  // CRITICAL: Keep the `components` object (and `components.code` function identity)
+  // permanently stable across renders! Otherwise React UNMOUNTS and REMOUNTS every
+  // <LiveHtmlPreview /> (destroying both iframes, height, and timers) on every token!
+  const unclosedRef = useRef(unclosed);
+  unclosedRef.current = unclosed;
+
   const components = useMemo(
     () => ({
       code({ className, children, ...props }: React.HTMLAttributes<HTMLElement>) {
@@ -91,8 +95,8 @@ function MarkdownRendererInner({
         const isBlock = Boolean(className) || raw.includes('\n');
         if (isBlock && (lang === 'html' || lang === 'htm')) {
           const clean = raw.replace(/\n$/, '');
-          const isThisBlockStreaming =
-            unclosed.open && clean === unclosed.lastHtmlBody;
+          const current = unclosedRef.current;
+          const isThisBlockStreaming = current.open && clean === current.lastHtmlBody;
           return <LiveHtmlPreview html={clean} streaming={isThisBlockStreaming} />;
         }
         if (isBlock) {
@@ -118,7 +122,7 @@ function MarkdownRendererInner({
         );
       },
     }),
-    [unclosed.open, unclosed.lastHtmlBody]
+    []
   );
 
   return (

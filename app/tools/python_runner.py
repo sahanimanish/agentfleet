@@ -28,6 +28,8 @@ def build_python_tools(
         """
         if guard_fn:
             guard_fn("execute_python", {"code_preview": code[:200]})
+        if len(code.encode("utf-8", errors="ignore")) > 200_000:
+            return {"status": "error", "error": "Python script exceeds 200 KB limit."}
 
         before_files = {
             p.relative_to(store.root).as_posix(): p.stat().st_mtime_ns
@@ -46,6 +48,13 @@ def build_python_tools(
             script_path = Path(tmp.name)
 
         env = os.environ.copy()
+        # Strip host credentials so generated scripts cannot accidentally leak secrets
+        for secret_key in (
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+        ):
+            env.pop(secret_key, None)
         env["FILEOPS_ROOT"] = str(store.root)
         env["WORKSPACE_DIR"] = str(store.root)
 

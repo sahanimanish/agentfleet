@@ -6,11 +6,12 @@ import threading
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.api.events import async_stream_events, broker
+from app.api.rate_limit import task_rate_limiter
 from app.api.state import (
     cancel_run,
     get_task_status,
@@ -52,7 +53,15 @@ def register_task_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
     router = APIRouter(tags=["tasks"])
 
     @router.post("/api/task")
-    def submit_task(body: TaskSubmitRequest) -> Any:
+    def submit_task(body: TaskSubmitRequest, request: Request) -> Any:
+        client_ip = request.client.host if request.client else "local"
+        allowed, retry_after = task_rate_limiter.check(client_ip)
+        if not allowed:
+            return JSONResponse(
+                {"error": "Rate limit exceeded. Please retry shortly."},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
         task = body.task.strip()
         if not task:
             return JSONResponse({"error": "Missing 'task' in request body."}, status_code=400)
@@ -74,7 +83,15 @@ def register_task_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
             unregister_run(session_id)
 
     @router.post("/api/task/stream")
-    async def submit_task_stream(body: TaskSubmitRequest) -> Any:
+    async def submit_task_stream(body: TaskSubmitRequest, request: Request) -> Any:
+        client_ip = request.client.host if request.client else "local"
+        allowed, retry_after = task_rate_limiter.check(client_ip)
+        if not allowed:
+            return JSONResponse(
+                {"error": "Rate limit exceeded. Please retry shortly."},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
         task = body.task.strip()
         if not task:
             return JSONResponse({"error": "Missing 'task' in request body."}, status_code=400)

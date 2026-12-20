@@ -46,7 +46,9 @@ def register_skill_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
 
     @router.post("/api/skills/upload")
     async def upload_skill(file: UploadFile = File(...)) -> Any:
-        raw = await file.read()
+        raw = await file.read(10 * 1024 * 1024 + 1)
+        if len(raw) > 10 * 1024 * 1024:
+            return JSONResponse({"error": "Skill archive exceeds 10 MB limit."}, status_code=413)
         try:
             skill = orchestrator.skill_manager.upload_skill(
                 file.filename or "uploaded_skill.md", raw

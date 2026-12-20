@@ -45,16 +45,18 @@ function StatusDot({ status }: { status?: string }) {
 
 function ParallelAgentCard({
   agent,
-  nestedToolCount,
+  nestedSteps,
   liveText,
   stripMinimized,
 }: {
   agent: StepItem;
-  nestedToolCount: number;
+  nestedSteps: StepItem[];
   liveText?: string;
   stripMinimized: boolean;
 }) {
   const [minimized, setMinimized] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+  const nestedToolCount = nestedSteps.filter((s) => s.kind === 'tool').length;
   const isError = agent.status === 'error' || agent.status === 'failed';
   const running = agent.status === 'running';
   const outputText = (liveText && liveText.length > 0 ? liveText : agent.output) || '';
@@ -108,11 +110,19 @@ function ParallelAgentCard({
         <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-1.5 text-[10px] text-ink-muted">
           <span className="truncate">{agent.detail || 'Dynamic sub-agent'}</span>
           <div className="flex shrink-0 items-center gap-1.5">
-            {nestedToolCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded bg-elevated px-1.5 py-0.5 font-mono">
+            {nestedSteps.length > 0 && (
+              <button
+                onClick={() => setShowSteps((p) => !p)}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono transition-colors ${
+                  showSteps
+                    ? 'bg-accent-soft text-accent'
+                    : 'bg-elevated hover:bg-hover hover:text-ink'
+                }`}
+                title="Inspect agent steps"
+              >
                 <Wrench className="h-2.5 w-2.5" />
-                {nestedToolCount}
-              </span>
+                {nestedToolCount || nestedSteps.length}
+              </button>
             )}
             {agent.model && (
               <span className="rounded bg-elevated px-1.5 py-0.5 font-mono truncate max-w-[120px]">
@@ -126,7 +136,28 @@ function ParallelAgentCard({
       {/* Scrollable Body — capped at 200px height */}
       {!collapsed && (
         <div className="max-h-[200px] min-h-[72px] overflow-y-auto px-3 py-2.5 text-[12.5px] leading-relaxed">
-          {outputText ? (
+          {showSteps ? (
+            <div className="space-y-1.5 text-[11px]">
+              {nestedSteps.map((st) => (
+                <div
+                  key={st.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-canvas/60 px-2 py-1.5"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 truncate">
+                    <StatusDot status={st.status} />
+                    <span className="truncate font-mono text-ink">
+                      {st.kind === 'thought' ? 'thought' : st.tool_name || st.title}
+                    </span>
+                  </span>
+                  {st.duration_sec != null && (
+                    <span className="shrink-0 font-mono text-[10px] text-ink-muted">
+                      {st.duration_sec}s
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : outputText ? (
             isError ? (
               <pre className="font-mono text-[11px] text-rose-300 whitespace-pre-wrap break-words">
                 {outputText}
@@ -160,10 +191,11 @@ export function ParallelAgentsStrip({
   const agents = steps.filter((s) => s.kind === 'agent');
   if (agents.length === 0) return null;
 
-  const toolCounts: Record<string, number> = {};
+  const nestedByParent: Record<string, StepItem[]> = {};
   for (const s of steps) {
-    if (s.parent_agent && s.kind === 'tool') {
-      toolCounts[s.parent_agent] = (toolCounts[s.parent_agent] ?? 0) + 1;
+    if (s.parent_agent && (s.kind === 'tool' || s.kind === 'thought')) {
+      if (!nestedByParent[s.parent_agent]) nestedByParent[s.parent_agent] = [];
+      nestedByParent[s.parent_agent].push(s);
     }
   }
 
@@ -221,7 +253,7 @@ export function ParallelAgentsStrip({
           <ParallelAgentCard
             key={agent.id}
             agent={agent}
-            nestedToolCount={toolCounts[agent.id] ?? 0}
+            nestedSteps={nestedByParent[agent.id] ?? []}
             liveText={agentStreams?.[agent.id]?.text}
             stripMinimized={stripMinimized}
           />

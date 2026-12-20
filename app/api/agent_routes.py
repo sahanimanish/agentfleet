@@ -33,7 +33,9 @@ def register_agent_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
             file = form.get("file")
             if file is None or not hasattr(file, "read"):
                 return JSONResponse({"error": "Missing 'file' field."}, status_code=400)
-            raw = await file.read()
+            raw = await file.read(10 * 1024 * 1024 + 1)
+            if len(raw) > 10 * 1024 * 1024:
+                return JSONResponse({"error": "Agent file exceeds 10 MB limit."}, status_code=413)
             filename = getattr(file, "filename", None) or "custom_agent.md"
             tpl = orchestrator.template_loader.upload_markdown(filename, raw)
             orchestrator.invalidate_all_sessions()

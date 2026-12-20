@@ -7,6 +7,7 @@ import contextvars
 import inspect
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -17,6 +18,7 @@ from google.adk.apps.app import (
     App as AdkApp,
     ContextCacheConfig,
     EventsCompactionConfig,
+    ResumabilityConfig,
 )
 from google.adk.runners import RunConfig, Runner
 from google.adk.agents.run_config import StreamingMode
@@ -66,6 +68,18 @@ def set_active_session(session: "RunSession | None") -> contextvars.Token:
 
 
 _MAX_OUTPUT_CHARS = 16_000
+
+
+def derive_chat_title(prompt: str, max_len: int = 56) -> str:
+    """Create a concise, readable chat title from the user's opening message."""
+    cleaned = re.sub(r"(?:^|\s)/[a-zA-Z0-9_-]+", " ", prompt or "")
+    cleaned = " ".join(cleaned.split()).strip(" -:\t\n")
+    if not cleaned:
+        return "New Chat"
+    if len(cleaned) <= max_len:
+        return cleaned
+    cut = cleaned[: max_len - 1].rsplit(" ", 1)[0].strip()
+    return (cut or cleaned[: max_len - 1]).rstrip(".,;:") + "…"
 
 
 def _format_output(value: Any, limit: int = _MAX_OUTPUT_CHARS) -> str:
@@ -132,6 +146,7 @@ class RunSession:
         self.created_at = datetime.now(timezone.utc).isoformat()
         self.updated_at = self.created_at
         self.title = "New Chat"
+        self.last_turn_duration_sec: float | None = None
 
         self.adk_session_service = InMemorySessionService()
         self._adk_session_ready = False
@@ -564,6 +579,7 @@ class RunSession:
             root_agent=self._coordinator,
             events_compaction_config=compaction_cfg,
             context_cache_config=ContextCacheConfig(),
+            resumability_config=ResumabilityConfig(is_resumable=True),
         )
         self._runner = Runner(
             app=adk_app,
@@ -595,7 +611,9 @@ class RunSession:
 
     def _sync_api_key_env(self) -> None:
         if self.config.is_vertex_ai():
-            os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
+            # ADK 2.x prefers GOOGLE_GENAI_USE_ENTERPRISE over deprecated GOOGLE_GENAI_USE_VERTEXAI
+            os.environ["GOOGLE_GENAI_USE_ENTERPRISE"] = "true"
+            os.environ.pop("GOOGLE_GENAI_USE_VERTEXAI", None)
             project = self.config.get_vertex_project()
             if project:
                 os.environ.setdefault("GOOGLE_CLOUD_PROJECT", project)
@@ -710,6 +728,7 @@ class RunSession:
         self.updated_at = datetime.now(timezone.utc).isoformat()
         turn_steps_start = len(self.steps)
         turn_widgets_start = len(self.inline_html_widgets)
+        turn_t0 = time.perf_counter()
         session_token = set_active_session(self)
 
         # Handle /goal approval/cancellation when pending
@@ -869,6 +888,7 @@ class RunSession:
                 self.pending_goal = plan
                 self._emit({"type": "goal_plan", "plan": plan.model_dump()})
 
+            self.last_turn_duration_sec = round(time.perf_counter() - turn_t0, 2)
             self._record_turn(
                 task,
                 answer,
@@ -919,6 +939,8 @@ class RunSession:
         artifacts: list[dict[str, Any]] | None = None,
     ) -> None:
         with self._lock:
+            if not self.title or self.title == "New Chat":
+                self.title = derive_chat_title(user_msg)
             self.conversation_log.append(
                 {
                     "id": uuid.uuid4().hex[:10],
@@ -966,6 +988,7 @@ class RunSession:
             "spawns": self.spawns.list_records(),
             "tokens": self.token_stats.snapshot(),
             "budget": self.budget.snapshot(),
+            "duration_sec": self.last_turn_duration_sec,
             "goal_plan": self.pending_goal.model_dump() if self.pending_goal else None,
         }
 
@@ -978,4 +1001,5 @@ class RunSession:
             "updated_at": self.updated_at,
             "message_count": len(self.conversation_log),
             "tokens": self.token_stats.snapshot(),
+            "duration_sec": self.last_turn_duration_sec,
         }

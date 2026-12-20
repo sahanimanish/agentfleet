@@ -192,10 +192,13 @@ class AppConfig(BaseModel):
         )
 
     def is_vertex_ai(self) -> bool:
-        """Return True if Vertex AI mode is enabled via provider or environment."""
+        """Return True if Vertex/Enterprise AI mode is enabled via provider or environment."""
         provider = (self.llm.provider or "").lower()
-        env_flag = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").strip().lower()
-        return provider in {"vertex", "vertex_ai", "vertexai"} or env_flag in {"1", "true", "yes"}
+        env_flag = (
+            os.environ.get("GOOGLE_GENAI_USE_ENTERPRISE", "").strip().lower()
+            or os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").strip().lower()
+        )
+        return provider in {"vertex", "vertex_ai", "vertexai", "enterprise"} or env_flag in {"1", "true", "yes"}
 
     def get_vertex_project(self) -> str:
         """Resolve the GCP project ID for Vertex AI."""
