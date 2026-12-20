@@ -191,15 +191,52 @@ class AppConfig(BaseModel):
             or os.environ.get("GOOGLE_API_KEY", "").strip()
         )
 
+    def is_vertex_ai(self) -> bool:
+        """Return True if Vertex AI mode is enabled via provider or environment."""
+        provider = (self.llm.provider or "").lower()
+        env_flag = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").strip().lower()
+        return provider in {"vertex", "vertex_ai", "vertexai"} or env_flag in {"1", "true", "yes"}
+
+    def get_vertex_project(self) -> str:
+        """Resolve the GCP project ID for Vertex AI."""
+        return (
+            os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()
+            or os.environ.get("VERTEXAI_PROJECT", "").strip()
+            or os.environ.get("GCP_PROJECT", "").strip()
+        )
+
+    def get_vertex_location(self) -> str:
+        """Resolve the GCP region/location for Vertex AI."""
+        return (
+            os.environ.get("GOOGLE_CLOUD_LOCATION", "").strip()
+            or os.environ.get("VERTEXAI_LOCATION", "").strip()
+            or os.environ.get("GCP_LOCATION", "").strip()
+            or "us-central1"
+        )
+
     def has_api_key(self) -> bool:
         """Return True if a non-placeholder Gemini API key is configured."""
         key = self.get_api_key()
         return bool(key and key != "your_gemini_api_key_here")
 
+    def has_auth_configured(self) -> bool:
+        """Return True if either Gemini API key or Vertex AI project auth is configured."""
+        if self.has_api_key():
+            return True
+        if self.is_vertex_ai() and self.get_vertex_project():
+            return True
+        return False
+
     def to_public_dict(self) -> dict[str, Any]:
         """Serialize configuration safely for API/UI consumption."""
         data = self.model_dump()
-        data["llm"]["api_key_configured"] = self.has_api_key()
+        models: list[str] = list(data["llm"].get("available_models") or [])
+        for active_model in (self.llm.model, self.llm.worker.model):
+            if active_model and active_model not in models:
+                models.insert(0, active_model)
+        data["llm"]["available_models"] = models
+        data["llm"]["api_key_configured"] = self.has_auth_configured()
+        data["llm"]["auth_mode"] = "vertex_ai" if (self.is_vertex_ai() and self.get_vertex_project()) else "gemini_api"
         return data
 
 

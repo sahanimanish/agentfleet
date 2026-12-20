@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiJson } from '../lib/api';
-import type { PlatformConfig } from '../types/api';
+import type { PlatformConfig, SessionSummary } from '../types/api';
 
 export interface ToastMessage {
   id: string;
@@ -12,6 +12,9 @@ interface AppContextValue {
   config: PlatformConfig | null;
   agentCount: number;
   skillCount: number;
+  sessions: SessionSummary[];
+  refreshSessions: () => Promise<void>;
+  deleteSession: (sessionId: string) => Promise<void>;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
   refreshMeta: () => Promise<void>;
@@ -21,8 +24,6 @@ interface AppContextValue {
   toasts: ToastMessage[];
   toast: (text: string, tone?: ToastMessage['tone']) => void;
   dismissToast: (id: string) => void;
-  commandOpen: boolean;
-  setCommandOpen: (open: boolean) => void;
   queuedPrompt: string | null;
   setQueuedPrompt: (prompt: string | null) => void;
 }
@@ -33,9 +34,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<PlatformConfig | null>(null);
   const [agentCount, setAgentCount] = useState(0);
   const [skillCount, setSkillCount] = useState(0);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [commandOpen, setCommandOpen] = useState(false);
   const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = localStorage.getItem('aff_theme');
@@ -47,22 +48,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('aff_theme', theme);
   }, [theme]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandOpen((prev) => !prev);
-      }
-      if (e.key === 'Escape') {
-        setCommandOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      const res = await apiJson<{ sessions: SessionSummary[] }>('/api/sessions');
+      setSessions(res.sessions ?? []);
+    } catch {
+      // silent during initial boot
+    }
   }, []);
 
   const refreshMeta = useCallback(async () => {
@@ -82,7 +78,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshMeta();
-  }, [refreshMeta]);
+    refreshSessions();
+  }, [refreshMeta, refreshSessions]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -97,12 +94,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [dismissToast]
   );
 
+  const deleteSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        await apiJson(`/api/session/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+        setSessions((prev) => prev.filter((s) => s.session_id !== sessionId));
+        toast('Chat deleted', 'success');
+      } catch (err) {
+        toast((err as Error).message, 'error');
+      }
+    },
+    [toast]
+  );
+
   return (
     <AppContext.Provider
       value={{
         config,
         agentCount,
         skillCount,
+        sessions,
+        refreshSessions,
+        deleteSession,
         theme,
         toggleTheme,
         refreshMeta,
@@ -112,8 +125,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toasts,
         toast,
         dismissToast,
-        commandOpen,
-        setCommandOpen,
         queuedPrompt,
         setQueuedPrompt,
       }}

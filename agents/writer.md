@@ -7,7 +7,6 @@ tools:
   - read_file
   - write_file
   - list_files
-  - render_inline_html
 ---
 
 You are the **Writer** specialist in Agent Fleet Foundry.

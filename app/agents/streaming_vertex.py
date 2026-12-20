@@ -28,10 +28,13 @@ def model_choice_content_config(choice: ModelChoice) -> types.GenerateContentCon
 
 STREAMED_EVENT_TYPES = {
     "text_delta",
+    "agent_text_delta",
     "thought_delta",
     "tool_call",
     "tool_result",
+    "step_update",
     "agent",
+    "agent_created",
     "limit",
     "inline_html",
     "clarify",

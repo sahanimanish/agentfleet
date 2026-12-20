@@ -1,308 +1,257 @@
-import React, { useMemo, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   Bot,
   CalendarClock,
   CheckCircle2,
-  Cpu,
   FileText,
-  FolderKanban,
   GitBranch,
   MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
-  Search,
+  Plus,
   Settings,
   Sparkles,
   Sun,
+  Trash2,
   X,
   Zap,
-  AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ArtifactDrawer } from './ArtifactDrawer';
 
-const NAV_MAIN = [
-  { to: '/chat', label: 'Task Chat', icon: MessageSquare },
-  { to: '/sessions', label: 'Sessions', icon: FolderKanban },
-  { to: '/artifacts', label: 'Artifacts', icon: FileText },
+const NAV_TABS = [
+  { to: '/chat', label: 'Chat', icon: MessageSquare },
+  { to: '/artifacts', label: 'Files', icon: FileText },
   { to: '/workflows', label: 'Workflows', icon: GitBranch },
   { to: '/schedules', label: 'Schedules', icon: CalendarClock },
-];
-
-const NAV_FLEET = [
   { to: '/agents', label: 'Agents', icon: Bot, badgeKey: 'agents' as const },
   { to: '/skills', label: 'Skills', icon: Zap, badgeKey: 'skills' as const },
   { to: '/mcp', label: 'MCP Clients', icon: Plug },
-  { to: '/config', label: 'Configuration', icon: Settings },
+  { to: '/config', label: 'Settings', icon: Settings },
 ];
-
-const ALL_PAGES = [...NAV_MAIN, ...NAV_FLEET];
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const {
     config,
     agentCount,
     skillCount,
+    sessions,
+    deleteSession,
     theme,
     toggleTheme,
     toasts,
     dismissToast,
-    commandOpen,
-    setCommandOpen,
   } = useApp();
   const [collapsed, setCollapsed] = useState(false);
-  const [cmdQuery, setCmdQuery] = useState('');
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const activeSessionId = searchParams.get('session_id') ?? '';
 
-  const currentPage = useMemo(() => {
-    const path = location.pathname === '/' ? '/chat' : location.pathname;
-    return ALL_PAGES.find((p) => path.startsWith(p.to))?.label ?? 'Task Chat';
-  }, [location.pathname]);
-
-  const filteredPages = ALL_PAGES.filter((p) =>
-    p.label.toLowerCase().includes(cmdQuery.trim().toLowerCase())
-  );
-
-  const apiConnected = Boolean(config?.llm?.api_key_configured);
-  const modelName = config?.llm?.model ?? 'gemini-4-hydrogen';
+  const startNewChat = () => {
+    const nextId = `sess_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem('aff_session_id', nextId);
+    navigate(`/chat?session_id=${encodeURIComponent(nextId)}`);
+  };
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-canvas text-ink">
-      {/* Sidebar */}
+      {/* Sidebar — Tabs + Integrated Chats */}
       <aside
         className={`flex h-full shrink-0 flex-col border-r border-border bg-surface transition-all duration-200 ${
-          collapsed ? 'w-16' : 'w-60'
+          collapsed ? 'w-[60px]' : 'w-[260px]'
         }`}
       >
-        <div className="flex h-14 items-center justify-between border-b border-border px-3.5">
-          <NavLink to="/chat" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm shadow-indigo-500/30">
-              <Sparkles className="h-3.5 w-3.5" />
-            </div>
-            {!collapsed && (
-              <span className="truncate text-sm font-semibold tracking-tight text-ink">
-                {config?.app?.name ?? 'AgentFleet'}
-              </span>
-            )}
-          </NavLink>
-          {!collapsed && (
+        {/* Brand */}
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-border/70 px-3.5">
+          {collapsed ? (
             <button
-              onClick={() => setCollapsed(true)}
-              className="btn-ghost p-1"
-              title="Collapse sidebar"
+              onClick={() => setCollapsed(false)}
+              className="btn-ghost mx-auto rounded-lg p-1.5"
+              title="Expand sidebar"
             >
-              <PanelLeftClose className="h-4 w-4" />
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          ) : (
+            <>
+              <button
+                onClick={() => navigate('/chat')}
+                className="flex items-center gap-2.5 overflow-hidden text-left"
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-sm shadow-indigo-500/25">
+                  <Sparkles className="h-3.5 w-3.5" />
+                </div>
+                <span className="truncate text-sm font-semibold tracking-tight text-ink">
+                  {config?.app?.name ?? ''}
+                </span>
+              </button>
+              <button
+                onClick={() => setCollapsed(true)}
+                className="btn-ghost rounded-lg p-1.5"
+                title="Collapse sidebar"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* New Chat Button */}
+        <div className="shrink-0 px-3 pt-3 pb-2">
+          {collapsed ? (
+            <button
+              onClick={startNewChat}
+              className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-sm shadow-indigo-500/20 transition-all hover:bg-indigo-400"
+              title="New Chat"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              onClick={startNewChat}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 transition-all hover:bg-indigo-400 active:scale-[0.99]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Chat
             </button>
           )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-5">
-          <div>
-            {!collapsed && (
-              <div className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                Workspace
-              </div>
-            )}
-            <div className="space-y-0.5">
-              {NAV_MAIN.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={({ isActive }) =>
-                      `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
-                        isActive || (item.to === '/chat' && location.pathname === '/')
-                          ? 'bg-accent-soft text-accent'
-                          : 'text-ink-secondary hover:bg-hover hover:text-ink'
-                      }`
-                    }
-                    title={collapsed ? item.label : undefined}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
-                  </NavLink>
-                );
-              })}
-            </div>
-          </div>
+        {/* Navigation Tabs (Sidebar Only) */}
+        <nav className="shrink-0 space-y-0.5 px-2.5 py-2">
+          {NAV_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const badge =
+              tab.badgeKey === 'agents'
+                ? agentCount
+                : tab.badgeKey === 'skills'
+                ? skillCount
+                : undefined;
+            const active =
+              tab.to === '/chat'
+                ? location.pathname === '/' || location.pathname === '/chat'
+                : location.pathname.startsWith(tab.to);
 
-          <div>
-            {!collapsed && (
-              <div className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                Fleet
-              </div>
-            )}
-            <div className="space-y-0.5">
-              {NAV_FLEET.map((item) => {
-                const Icon = item.icon;
-                const badge =
-                  item.badgeKey === 'agents'
-                    ? agentCount
-                    : item.badgeKey === 'skills'
-                    ? skillCount
-                    : undefined;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={({ isActive }) =>
-                      `flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
-                        isActive
-                          ? 'bg-accent-soft text-accent'
-                          : 'text-ink-secondary hover:bg-hover hover:text-ink'
-                      }`
-                    }
-                    title={collapsed ? item.label : undefined}
+            return (
+              <NavLink
+                key={tab.to}
+                to={tab.to}
+                title={collapsed ? tab.label : undefined}
+                className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                  active
+                    ? 'bg-accent-soft text-accent'
+                    : 'text-ink-secondary hover:bg-hover hover:text-ink'
+                } ${collapsed ? 'justify-center px-0' : ''}`}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!collapsed && <span className="truncate">{tab.label}</span>}
+                </span>
+                {!collapsed && badge !== undefined && badge > 0 && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                      active ? 'bg-indigo-500/20 text-accent' : 'bg-elevated text-ink-muted'
+                    }`}
                   >
-                    <span className="flex items-center gap-2.5 overflow-hidden">
-                      <Icon className="h-4 w-4 shrink-0" />
-                      {!collapsed && <span className="truncate">{item.label}</span>}
-                    </span>
-                    {!collapsed && badge !== undefined && (
-                      <span className="rounded-md bg-elevated px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
-                        {badge}
-                      </span>
-                    )}
-                  </NavLink>
-                );
-              })}
-            </div>
-          </div>
+                    {badge}
+                  </span>
+                )}
+              </NavLink>
+            );
+          })}
         </nav>
 
-        {/* Sidebar footer */}
-        <div className="border-t border-border p-3 space-y-2.5">
-          {!collapsed ? (
-            <div className="rounded-xl border border-border bg-canvas/70 px-3 py-2.5 text-xs">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    apiConnected ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]' : 'bg-amber-400'
-                  }`}
-                />
-                <span className="font-medium text-ink">
-                  {apiConnected ? 'Gemini Connected' : 'API Key Needed'}
-                </span>
-              </div>
-              <div className="mt-1 truncate font-mono text-[11px] text-ink-muted">{modelName}</div>
+        {/* Integrated Recent Chats */}
+        {!collapsed && (
+          <div className="flex min-h-0 flex-1 flex-col border-t border-border/70 px-2.5 pt-3">
+            <div className="mb-1.5 flex items-center justify-between px-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                Recent Chats
+              </span>
+              {sessions.length > 0 && (
+                <span className="text-[10px] text-ink-muted">{sessions.length}</span>
+              )}
             </div>
-          ) : (
-            <div className="flex justify-center">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${apiConnected ? 'bg-emerald-400' : 'bg-amber-400'}`}
-                title={apiConnected ? 'Gemini Connected' : 'API Key Needed'}
-              />
+            <div className="flex-1 overflow-y-auto space-y-0.5 pb-3">
+              {sessions.length === 0 ? (
+                <div className="px-2 py-5 text-center text-[11px] text-ink-muted">
+                  No conversations yet.
+                </div>
+              ) : (
+                sessions.map((s) => {
+                  const isActive =
+                    (location.pathname === '/chat' || location.pathname === '/') &&
+                    activeSessionId === s.session_id;
+                  return (
+                    <div
+                      key={s.session_id}
+                      className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                        isActive
+                          ? 'bg-accent-soft text-accent font-medium'
+                          : 'text-ink-secondary hover:bg-hover hover:text-ink'
+                      }`}
+                    >
+                      <button
+                        onClick={() =>
+                          navigate(`/chat?session_id=${encodeURIComponent(s.session_id)}`)
+                        }
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <MessageSquare className="h-3 w-3 shrink-0 opacity-60" />
+                        <span className="truncate">{s.title || s.session_id}</span>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteSession(s.session_id);
+                        }}
+                        className="hidden rounded p-1 text-ink-muted transition-colors hover:bg-rose-500/15 hover:text-rose-400 group-hover:block"
+                        title="Delete chat"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
             </div>
-          )}
-
-          <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'}`}>
-            {!collapsed && (
-              <span className="text-[11px] text-ink-muted">FastAPI · React</span>
-            )}
-            <button
-              onClick={toggleTheme}
-              className="btn-ghost p-1.5"
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            >
-              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            </button>
           </div>
+        )}
+
+        {/* Bottom Footer */}
+        <div
+          className={`mt-auto flex shrink-0 items-center border-t border-border/70 px-3 py-2.5 ${
+            collapsed ? 'justify-center' : 'justify-between'
+          }`}
+        >
+          {!collapsed && (
+            <span className="truncate text-[11px] text-ink-muted">
+              {config?.app?.assistant_name ?? ''}
+            </span>
+          )}
+          <button
+            onClick={toggleTheme}
+            className="btn-ghost rounded-lg p-1.5"
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-3.5 w-3.5" />
+            ) : (
+              <Moon className="h-3.5 w-3.5" />
+            )}
+          </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-canvas/80 px-4 backdrop-blur-md">
-          <div className="flex items-center gap-2.5">
-            {collapsed && (
-              <button
-                onClick={() => setCollapsed(false)}
-                className="btn-ghost p-1.5"
-                title="Expand sidebar"
-              >
-                <PanelLeftOpen className="h-4 w-4" />
-              </button>
-            )}
-            <h1 className="text-sm font-semibold tracking-tight text-ink">{currentPage}</h1>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCommandOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-muted transition-colors hover:border-border-strong hover:text-ink"
-            >
-              <Search className="h-3.5 w-3.5" />
-              <span>Quick jump</span>
-              <kbd className="rounded border border-border bg-elevated px-1 py-0.5 font-mono text-[10px]">
-                ⌘K
-              </kbd>
-            </button>
-            <NavLink
-              to="/config"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
-            >
-              <Cpu className="h-3.5 w-3.5 text-indigo-400" />
-              <span className="max-w-[140px] truncate font-mono">{modelName}</span>
-            </NavLink>
-          </div>
-        </header>
-
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
-          <ArtifactDrawer />
-        </div>
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 overflow-hidden">
+        <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+        <ArtifactDrawer />
       </div>
-
-      {/* Command Palette */}
-      {commandOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-[14vh] backdrop-blur-sm"
-          onClick={() => setCommandOpen(false)}
-        >
-          <div
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-border-strong bg-surface shadow-2xl animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
-              <Search className="h-4 w-4 text-ink-muted" />
-              <input
-                autoFocus
-                value={cmdQuery}
-                onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="Jump to a page..."
-                className="w-full bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
-              />
-              <button onClick={() => setCommandOpen(false)} className="text-ink-muted hover:text-ink">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="max-h-72 overflow-y-auto p-2">
-              {filteredPages.map((p) => {
-                const Icon = p.icon;
-                return (
-                  <button
-                    key={p.to}
-                    onClick={() => {
-                      navigate(p.to);
-                      setCommandOpen(false);
-                      setCmdQuery('');
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ink-secondary transition-colors hover:bg-hover hover:text-ink"
-                  >
-                    <Icon className="h-4 w-4 text-indigo-400" />
-                    <span>{p.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Toasts */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
@@ -319,7 +268,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <Sparkles className="h-4 w-4 text-indigo-400" />
             )}
             <span className="text-ink">{t.text}</span>
-            <button onClick={() => dismissToast(t.id)} className="ml-1 text-ink-muted hover:text-ink">
+            <button
+              onClick={() => dismissToast(t.id)}
+              className="ml-1 text-ink-muted hover:text-ink"
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>

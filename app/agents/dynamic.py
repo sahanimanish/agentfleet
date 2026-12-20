@@ -16,7 +16,7 @@ import asyncio
 import logging
 import re
 import uuid
-from typing import Any, Callable
+from typing import Any, Callable, List, Optional
 
 from google.adk.agents import LlmAgent
 from google.adk.planners import BuiltInPlanner
@@ -259,7 +259,7 @@ async def create_and_run_agent(
     role: str,
     system_prompt: str,
     task: str,
-    tool_names: list[str] | None = None,
+    tool_names: Optional[List[str]] = None,
     complexity: str = "",
 ) -> str:
     """Dynamically create a new specialist agent and run it on a task.
@@ -350,8 +350,8 @@ def _swarm_report(goal: str, tasks: list[str], results: list[Any]) -> str:
 
 async def run_swarm(
     goal: str,
-    subtasks: list[str],
-    tool_names: list[str] | None = None,
+    subtasks: List[str],
+    tool_names: Optional[List[str]] = None,
     complexity: str = "",
 ) -> str:
     """Split work across a swarm of agents that run their sub-tasks in parallel.

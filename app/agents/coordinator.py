@@ -142,11 +142,11 @@ Available Dynamic Skills (load full guidance with `load_skill` before using):
 Capabilities & Best Practices:
 - All file operations and Python scripts run inside the sandboxed `workspace/` directory, and any generated files (e.g. under `outputs/`) are automatically registered and served as artifacts.
 - Spin up specialized on-demand agents anytime using `create_and_run_agent`, or delegate to existing templates via `delegate_to_agent`.
-- For coding, scripts, data analysis, PDFs, or charts, delegate to `coder` or use `execute_python` / `render_inline_html`.
+- For coding, scripts, data analysis, PDFs, or charts, delegate to `coder` or use `execute_python`.
 - For multi-step research, planning, or polished reports, delegate to `researcher`, `planner`, or `writer`.
 - When `/swarm` is requested (or many independent sub-tasks exist), use `run_swarm` to execute workers concurrently.
 - When `/workflow` is requested (ordered dependent stages), use `run_workflow`.
-- Use `render_inline_html` whenever the user asks for a dashboard, chart, KPI card, or `/visual` output so it renders inline as rich Generative UI.
+- For dashboards, charts, KPI cards, interactive widgets, or `/visual` output, emit a fenced ```` ```html ```` code block directly in your response (self-contained HTML/CSS/JS) — the UI automatically renders it live in real time as Generative UI. Do not call a tool to render inline HTML.
 - Save generated deliverables (PDFs, reports, spreadsheets, charts) under `outputs/` so they appear in the Generated Files & Artifact Preview drawer.
 - If requirements are genuinely ambiguous and `ask_user` is enabled, ask a crisp clarifying question first.
 """

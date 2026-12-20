@@ -30,6 +30,8 @@ import type {
   StepItem,
 } from '../types/api';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { ActivityStream } from '../components/ActivityStream';
+import { ParallelAgentsStrip } from '../components/ParallelAgentsStrip';
 
 const STARTERS = [
   {
@@ -54,7 +56,7 @@ const STARTERS = [
     icon: BarChart3,
     title: 'Build a dashboard',
     desc: 'Generate an interactive HTML performance view',
-    prompt: '/visual Design a sample Executive SaaS & Business Performance Dashboard using render_inline_html.',
+    prompt: '/visual Design a sample Executive SaaS & Business Performance Dashboard using a fenced html block.',
   },
 ];
 
@@ -263,7 +265,7 @@ function InlineWidgetCard({ widget }: { widget: InlineWidget }) {
 }
 
 export function ChatPage() {
-  const { config, openPreview, toast, queuedPrompt, setQueuedPrompt } = useApp();
+  const { config, openPreview, toast, queuedPrompt, setQueuedPrompt, refreshSessions } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const [sessionId, setSessionId] = useState<string>(() => {
     const fromUrl = searchParams.get('session_id');
@@ -279,6 +281,7 @@ export function ChatPage() {
   const [directives, setDirectives] = useState<DirectiveItem[]>([]);
   const [slashIndex, setSlashIndex] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -324,8 +327,16 @@ export function ChatPage() {
       .catch(() => setMessages([]));
   }, [sessionId]);
 
+  // Smart auto-scroll: only follow new output if the user is already near the bottom,
+  // and use instant scrollTop inside rAF so rapid token chunks never shake or stutter.
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    if (!stickToBottomRef.current) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [messages]);
 
   useEffect(() => {
@@ -352,18 +363,59 @@ export function ChatPage() {
         content: '',
         steps: [],
         thoughts: '',
+        agentStreams: {},
         widgets: [],
         artifacts: [],
         banners: [],
         streaming: true,
       };
 
+      stickToBottomRef.current = true;
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
       setInput('');
       setStreaming(true);
 
-      const updateAssistant = (fn: (m: ChatMessage) => ChatMessage) => {
-        setMessages((prev) => prev.map((m) => (m.id === assistantId ? fn(m) : m)));
+      // Coalesce high-frequency SSE chunks into at most 1 smooth React commit per animation frame
+      const pendingOps: Array<(m: ChatMessage) => ChatMessage> = [];
+      let rafHandle: number | null = null;
+
+      const flushPending = () => {
+        if (rafHandle !== null) {
+          window.cancelAnimationFrame(rafHandle);
+          rafHandle = null;
+        }
+        if (pendingOps.length === 0) return;
+        const ops = pendingOps.splice(0, pendingOps.length);
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== assistantId) return m;
+            let next = m;
+            for (const op of ops) next = op(next);
+            return next;
+          })
+        );
+      };
+
+      const updateAssistant = (fn: (m: ChatMessage) => ChatMessage, immediate = false) => {
+        pendingOps.push(fn);
+        if (immediate) {
+          flushPending();
+          return;
+        }
+        if (rafHandle === null) {
+          rafHandle = window.requestAnimationFrame(flushPending);
+        }
+      };
+
+      const upsertStep = (m: ChatMessage, incoming: StepItem): StepItem[] => {
+        const list = [...(m.steps ?? [])];
+        const idx = list.findIndex((s) => s.id === incoming.id);
+        if (idx >= 0) {
+          list[idx] = { ...list[idx], ...incoming };
+        } else {
+          list.push(incoming);
+        }
+        return list;
       };
 
       let sawPartialText = false;
@@ -376,7 +428,12 @@ export function ChatPage() {
           ({ event, data }) => {
             if (event === 'thought_delta') {
               const txt = String(data.text ?? '');
-              updateAssistant((m) => ({ ...m, thoughts: (m.thoughts ?? '') + txt }));
+              const step = data.step as StepItem | undefined;
+              updateAssistant((m) => ({
+                ...m,
+                thoughts: (m.thoughts ?? '') + txt,
+                steps: step ? upsertStep(m, step) : m.steps,
+              }));
             } else if (event === 'text_delta') {
               const txt = String(data.text ?? '');
               if (data.partial) {
@@ -385,17 +442,46 @@ export function ChatPage() {
               } else if (!sawPartialText && txt) {
                 updateAssistant((m) => ({ ...m, content: txt }));
               }
-            } else if (event === 'tool_call' || event === 'tool_result') {
-              const step = data.step as StepItem | undefined;
-              if (step) {
+            } else if (event === 'agent_text_delta') {
+              const spawnId = String(data.spawn_id ?? data.parent_agent ?? '');
+              const txt = String(data.text ?? '');
+              const isPartial = Boolean(data.partial);
+              if (spawnId && txt) {
                 updateAssistant((m) => {
-                  const list = [...(m.steps ?? [])];
-                  const idx = list.findIndex((s) => s.id === step.id);
-                  if (idx >= 0) list[idx] = { ...list[idx], ...step };
-                  else list.push(step);
-                  return { ...m, steps: list };
+                  const prev = m.agentStreams ?? {};
+                  const cur = prev[spawnId] ?? { text: '', sawPartial: false };
+                  let next = cur;
+                  if (isPartial) {
+                    next = { text: cur.text + txt, sawPartial: true };
+                  } else if (!cur.sawPartial) {
+                    next = { text: txt, sawPartial: false };
+                  }
+                  return {
+                    ...m,
+                    agentStreams: { ...prev, [spawnId]: next },
+                  };
                 });
               }
+            } else if (
+              event === 'tool_call' ||
+              event === 'tool_result' ||
+              event === 'step_update' ||
+              event === 'agent' ||
+              event === 'agent_created'
+            ) {
+              const step = data.step as StepItem | undefined;
+              if (step) {
+                updateAssistant((m) => ({
+                  ...m,
+                  steps: upsertStep(m, step),
+                }));
+              }
+            } else if (event === 'error') {
+              const errMsg = String(data.error ?? 'Unknown error');
+              updateAssistant((m) => ({
+                ...m,
+                error: errMsg,
+              }));
             } else if (event === 'inline_html') {
               updateAssistant((m) => ({
                 ...m,
@@ -447,33 +533,41 @@ export function ChatPage() {
                 artifacts?: ArtifactMeta[];
                 steps?: StepItem[];
               };
-              updateAssistant((m) => ({
-                ...m,
-                streaming: false,
-                content: res.answer && !sawPartialText ? res.answer : m.content,
-                artifacts: res.artifacts?.length ? res.artifacts : m.artifacts,
-                steps: res.steps?.length ? res.steps : m.steps,
-              }));
+              updateAssistant(
+                (m) => ({
+                  ...m,
+                  streaming: false,
+                  content: res.answer && !sawPartialText ? res.answer : m.content,
+                  artifacts: res.artifacts?.length ? res.artifacts : m.artifacts,
+                  steps: res.steps?.length ? res.steps : m.steps,
+                }),
+                true
+              );
             }
           },
           controller.signal
         );
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
-          updateAssistant((m) => ({
-            ...m,
-            streaming: false,
-            content: m.content || `Request failed: ${(err as Error).message}`,
-          }));
+          updateAssistant(
+            (m) => ({
+              ...m,
+              streaming: false,
+              content: m.content || `Request failed: ${(err as Error).message}`,
+            }),
+            true
+          );
         } else {
-          updateAssistant((m) => ({ ...m, streaming: false }));
+          updateAssistant((m) => ({ ...m, streaming: false }), true);
         }
       } finally {
+        flushPending();
         setStreaming(false);
         abortRef.current = null;
+        refreshSessions();
       }
     },
-    [sessionId, streaming]
+    [sessionId, streaming, refreshSessions]
   );
 
   // Consume prompt queued from Workflows page
@@ -623,20 +717,17 @@ export function ChatPage() {
 
   return (
     <div className="flex h-full flex-col">
-      {/* Subtle chat subheader */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-border/60 text-xs">
-        <div className="flex items-center gap-2 text-ink-muted font-mono truncate">
-          <span>Session: {sessionId}</span>
-        </div>
-        <button onClick={handleNewChat} className="btn py-1 text-xs">
-          <Plus className="h-3.5 w-3.5" />
-          New Chat
-        </button>
-      </div>
-
       {/* Scrollable conversation */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6">
-        <div className="mx-auto max-w-[820px] space-y-6">
+      <div
+        ref={scrollRef}
+        onScroll={() => {
+          const el = scrollRef.current;
+          if (!el) return;
+          stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+        }}
+        className="flex-1 overflow-y-auto px-4 py-6"
+      >
+        <div className="mx-auto max-w-[900px] space-y-6">
           {messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center animate-fade-in">
               <div className="relative mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-indigo-500/25">
@@ -644,7 +735,7 @@ export function ChatPage() {
                 <div className="absolute -inset-3 -z-10 rounded-full bg-indigo-500/20 blur-2xl" />
               </div>
               <div className="text-xs font-medium uppercase tracking-widest text-indigo-400">
-                {config?.app?.assistant_name ?? 'AgentFleet Assistant'}
+                {config?.app?.assistant_name ?? ''}
               </div>
               <h2 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight text-ink">
                 How can I help you today?
@@ -688,11 +779,20 @@ export function ChatPage() {
                     <Sparkles className="h-3.5 w-3.5" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <ActivityTimeline
+                    <ActivityStream
                       steps={msg.steps ?? []}
-                      thoughts={msg.thoughts}
+                      fallbackThoughts={msg.thoughts}
                       streaming={msg.streaming}
                     />
+                    <ParallelAgentsStrip
+                      steps={msg.steps ?? []}
+                      agentStreams={msg.agentStreams}
+                    />
+                    {msg.error && (
+                      <div className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300 whitespace-pre-wrap">
+                        {msg.error}
+                      </div>
+                    )}
                     {(msg.banners ?? []).map((b) => (
                       <InteractiveBannerCard
                         key={b.id}
@@ -701,7 +801,7 @@ export function ChatPage() {
                       />
                     ))}
                     {msg.content ? (
-                      <MarkdownRenderer content={msg.content} />
+                      <MarkdownRenderer content={msg.content} streaming={msg.streaming} />
                     ) : msg.streaming ? (
                       <div className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
                         <span className="h-1.5 w-1.5 rounded-full bg-indigo-400 animate-pulse-soft" />
@@ -776,7 +876,7 @@ export function ChatPage() {
 
       {/* Floating Composer */}
       <div className="shrink-0 px-4 pb-4 pt-2">
-        <div className="relative mx-auto max-w-[820px]">
+        <div className="relative mx-auto max-w-[900px]">
           {slashItems.length > 0 && (
             <div className="absolute bottom-full left-0 right-0 z-20 mb-2 overflow-hidden rounded-xl border border-border-strong bg-surface shadow-2xl animate-fade-in">
               <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted border-b border-border">
@@ -875,7 +975,7 @@ export function ChatPage() {
           </div>
           <div className="mt-1.5 flex items-center justify-between px-2 text-[11px] text-ink-muted">
             <span>Enter to send · Shift+Enter for new line · Type / for directives</span>
-            <span className="font-mono">{config?.llm?.model ?? 'gemini-4-hydrogen'}</span>
+            <span className="font-mono">{config?.llm?.model ?? ''}</span>
           </div>
         </div>
       </div>

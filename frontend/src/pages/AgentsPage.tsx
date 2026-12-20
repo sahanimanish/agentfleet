@@ -127,11 +127,7 @@ export function AgentsPage() {
     }
   };
 
-  const availableModels = config?.llm?.available_models ?? [
-    'gemini-2.5-flash',
-    'gemini-2.5-pro',
-    'gemini-2.5-flash-lite',
-  ];
+  const availableModels = config?.llm?.available_models ?? [];
 
   return (
     <div className="mx-auto max-w-5xl p-6 space-y-5 animate-fade-in">

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide-react';
+import { LiveHtmlPreview } from './LiveHtmlPreview';
 
 function CodeBlock({ className, children }: { className?: string; children: React.ReactNode }) {
   const [copied, setCopied] = useState(false);
@@ -37,40 +38,96 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
   );
 }
 
-export function MarkdownRenderer({ content }: { content: string }) {
+/**
+ * Determine whether `content` currently ends inside an unclosed ```html / ```htm fence.
+ * Closed HTML blocks earlier in the message stay rock-solid as interactive iframes while
+ * only the trailing unclosed block displays the smooth live-building view.
+ */
+function hasUnclosedHtmlFence(content: string): { open: boolean; lastHtmlBody: string } {
+  const fenceRegex = /```([a-zA-Z0-9_-]*)/g;
+  let inFence = false;
+  let fenceLang = '';
+  let lastOpenStart = -1;
+  let match: RegExpExecArray | null;
+
+  while ((match = fenceRegex.exec(content)) !== null) {
+    if (!inFence) {
+      inFence = true;
+      fenceLang = (match[1] ?? '').toLowerCase();
+      lastOpenStart = match.index + match[0].length;
+    } else {
+      inFence = false;
+      fenceLang = '';
+      lastOpenStart = -1;
+    }
+  }
+
+  if (inFence && (fenceLang === 'html' || fenceLang === 'htm') && lastOpenStart >= 0) {
+    return {
+      open: true,
+      lastHtmlBody: content.slice(lastOpenStart).replace(/^\r?\n/, '').replace(/\n$/, ''),
+    };
+  }
+  return { open: false, lastHtmlBody: '' };
+}
+
+function MarkdownRendererInner({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
+  const unclosed = useMemo(
+    () => (streaming ? hasUnclosedHtmlFence(content) : { open: false, lastHtmlBody: '' }),
+    [content, streaming]
+  );
+
+  const components = useMemo(
+    () => ({
+      code({ className, children, ...props }: React.HTMLAttributes<HTMLElement>) {
+        const raw = String(children);
+        const lang = (/language-(\w+)/.exec(className ?? '')?.[1] ?? '').toLowerCase();
+        const isBlock = Boolean(className) || raw.includes('\n');
+        if (isBlock && (lang === 'html' || lang === 'htm')) {
+          const clean = raw.replace(/\n$/, '');
+          const isThisBlockStreaming =
+            unclosed.open && clean === unclosed.lastHtmlBody;
+          return <LiveHtmlPreview html={clean} streaming={isThisBlockStreaming} />;
+        }
+        if (isBlock) {
+          return <CodeBlock className={className}>{children}</CodeBlock>;
+        }
+        return (
+          <code
+            className="rounded-md border border-border bg-elevated px-1.5 py-0.5 font-mono text-[0.84em] text-indigo-300"
+            {...props}
+          >
+            {children}
+          </code>
+        );
+      },
+      pre({ children }: { children?: React.ReactNode }) {
+        return <>{children}</>;
+      },
+      a({ href, children }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+        return (
+          <a href={href} target="_blank" rel="noreferrer">
+            {children}
+          </a>
+        );
+      },
+    }),
+    [unclosed.open, unclosed.lastHtmlBody]
+  );
+
   return (
     <div className="md-prose">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          code({ className, children, ...props }) {
-            const isBlock = Boolean(className) || String(children).includes('\n');
-            if (isBlock) {
-              return <CodeBlock className={className}>{children}</CodeBlock>;
-            }
-            return (
-              <code
-                className="rounded-md border border-border bg-elevated px-1.5 py-0.5 font-mono text-[0.84em] text-indigo-300"
-                {...props}
-              >
-                {children}
-              </code>
-            );
-          },
-          pre({ children }) {
-            return <>{children}</>;
-          },
-          a({ href, children }) {
-            return (
-              <a href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            );
-          },
-        }}
-      >
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {content}
       </ReactMarkdown>
     </div>
   );
 }
+
+export const MarkdownRenderer = React.memo(MarkdownRendererInner);

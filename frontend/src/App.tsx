@@ -1,8 +1,7 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
-import { SessionsPage } from './pages/SessionsPage';
 import { ArtifactsPage } from './pages/ArtifactsPage';
 import { WorkflowsPage } from './pages/WorkflowsPage';
 import { SchedulesPage } from './pages/SchedulesPage';
@@ -19,7 +18,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<ChatPage />} />
             <Route path="/chat" element={<ChatPage />} />
-            <Route path="/sessions" element={<SessionsPage />} />
+            <Route path="/sessions" element={<Navigate to="/chat" replace />} />
             <Route path="/artifacts" element={<ArtifactsPage />} />
             <Route path="/workflows" element={<WorkflowsPage />} />
             <Route path="/schedules" element={<SchedulesPage />} />

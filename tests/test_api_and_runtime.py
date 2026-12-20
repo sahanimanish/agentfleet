@@ -263,7 +263,7 @@ def test_coordinator_exposes_create_and_run_agent_and_execute_python(client):
     assert "create_and_run_agent" in tool_names
     assert "run_swarm" in tool_names
     assert "execute_python" in tool_names
-    assert "render_inline_html" in tool_names
+    assert "render_inline_html" not in tool_names
     assert getattr(create_and_run_agent_tool, "_is_delegation", False) is True
     assert getattr(run_swarm_tool, "_is_delegation", False) is True
 

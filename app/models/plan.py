@@ -17,11 +17,17 @@ class TaskStep(BaseModel):
 
     id: str
     title: str
+    kind: Literal["tool", "thought", "agent", "error"] = "tool"
+    author: str = "coordinator"
+    parent_agent: str = ""
     status: Literal["pending", "running", "done", "error", "paused"] = "running"
     duration_sec: float | None = None
     thought: str = ""
     tool_name: str = ""
     detail: str = ""
+    model: str = ""
+    args: dict[str, Any] = Field(default_factory=dict)
+    output: str = ""
     started_at: str = Field(default_factory=utc_now_iso)
 
 

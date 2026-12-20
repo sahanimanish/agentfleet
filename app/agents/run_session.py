@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import inspect
+import json
 import os
 import threading
 import time
@@ -11,6 +13,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from google.adk.apps.app import (
+    App as AdkApp,
+    ContextCacheConfig,
+    EventsCompactionConfig,
+)
 from google.adk.runners import RunConfig, Runner
 from google.adk.agents.run_config import StreamingMode
 from google.adk.sessions import InMemorySessionService
@@ -38,7 +45,6 @@ from app.models.config import AppConfig
 from app.models.plan import GoalPlan, TaskStep
 from app.observability import trace_operation
 from app.tools.file_ops import ArtifactStore, build_file_tools
-from app.tools.generative_ui import build_generative_ui_tools
 from app.tools.python_runner import build_python_tools
 from app.tools.registry import ToolRegistry
 from app.tools.skills_loader import SkillManager
@@ -57,6 +63,44 @@ def get_active_session() -> "RunSession | None":
 def set_active_session(session: "RunSession | None") -> contextvars.Token:
     """Bind a RunSession to the current asyncio execution context."""
     return _active_session_var.set(session)
+
+
+_MAX_OUTPUT_CHARS = 16_000
+
+
+def _format_output(value: Any, limit: int = _MAX_OUTPUT_CHARS) -> str:
+    """Format tool/agent outputs cleanly for live UI streaming and history."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, indent=2, ensure_ascii=False, default=str)
+        except Exception:
+            text = str(value)
+    if len(text) > limit:
+        return text[:limit] + f"\n… (truncated, {len(text) - limit} more chars)"
+    return text
+
+
+def _is_error_response(value: Any) -> bool:
+    if isinstance(value, dict):
+        if str(value.get("status", "")).lower() == "error":
+            return True
+        if value.get("error"):
+            return True
+    return False
+
+
+def _safe_args(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        try:
+            # Ensure JSON-serializable snapshot
+            return json.loads(json.dumps(value, default=str))
+        except Exception:
+            return {str(k): str(v) for k, v in value.items()}
+    return {}
 
 
 class RunSession:
@@ -141,19 +185,43 @@ class RunSession:
         self.last_plan = plan
 
     async def run_agent(self, agent: Any, task: str) -> dict[str, Any]:
-        """Run a dynamic or swarm LlmAgent inside this session's InMemorySessionService."""
+        """Run a dynamic or swarm LlmAgent with full live streaming of thoughts, tools, and output."""
         self.agent_registry.add(agent.name)
         self.budget.check_spawn(1)
+        role = getattr(agent, "description", "") or agent.name
+        model_name = str(getattr(agent, "model", self.config.llm.model))
         record = self.spawns.start(
             agent_name=agent.name,
-            role=getattr(agent, "description", "") or agent.name,
+            role=role,
             depth=1,
             task=task,
         )
+        t_agent_start = time.perf_counter()
+        agent_step = TaskStep(
+            id=record.spawn_id,
+            title=agent.name,
+            kind="agent",
+            author=agent.name,
+            status="running",
+            detail=role,
+            model=model_name,
+            args={"task": task},
+        )
+        with self._lock:
+            self.steps.append(agent_step)
         self.emit_progress(
             "agent",
             f"Running agent {agent.name}",
-            {"status": "started", "spawn": record.to_dict()},
+            {
+                "status": "started",
+                "spawn_id": record.spawn_id,
+                "agent": agent.name,
+                "model": model_name,
+                "role": role,
+                "task": task,
+                "spawn": record.to_dict(),
+                "step": agent_step.model_dump(),
+            },
         )
 
         sub_sid = f"{self.session_id}_sub_{uuid.uuid4().hex[:8]}"
@@ -168,36 +236,223 @@ class RunSession:
             session_service=self.adk_session_service,
         )
         trigger = types.Content(role="user", parts=[types.Part.from_text(text=task)])
-        output_parts: list[str] = []
-        model_name = str(getattr(agent, "model", self.config.llm.model))
+        sub_step_timers: dict[str, tuple[TaskStep, float]] = {}
+        sub_thought_parts: list[str] = []
+        sub_partial_parts: list[str] = []
+        sub_final_parts: list[str] = []
+        sub_last_response_text = ""
+        saw_partial_text = False
+        open_thought_step: TaskStep | None = None
+
+        run_kwargs: dict[str, Any] = {
+            "user_id": "web_user",
+            "session_id": sub_sid,
+            "new_message": trigger,
+        }
+        # ADK 2.17.1 StreamingMode.SSE properly preserves tool calls and full final
+        # responses while streaming every token live!
+        if "run_config" in inspect.signature(runner.run_async).parameters:
+            run_kwargs["run_config"] = RunConfig(
+                streaming_mode=StreamingMode.SSE,
+                include_thoughts_from_other_agents=True,
+            )
+
         try:
-            async for event in runner.run_async(
-                user_id="web_user",
-                session_id=sub_sid,
-                new_message=trigger,
-            ):
+            async for event in runner.run_async(**run_kwargs):
                 in_t, out_t, th_t = extract_usage_from_event(event)
                 if in_t or out_t or th_t:
                     self.token_stats.add(model_name, in_t, out_t, th_t)
                     self.budget.record_usage(model_name, in_t, out_t)
-                if event.is_final_response() and event.content and event.content.parts:
-                    for part in event.content.parts:
-                        if getattr(part, "text", None) and not getattr(part, "thought", False):
-                            output_parts.append(part.text)
-            output = "".join(output_parts).strip()
+
+                is_partial = bool(getattr(event, "partial", False))
+                is_final = bool(getattr(event, "is_final_response", lambda: False)())
+                turn_text_parts: list[str] = []
+                deltas = extract_adk_event_deltas(event)
+                for item in deltas:
+                    ev_type = item["type"]
+                    if ev_type == "thought_delta":
+                        th_txt = item["text"]
+                        sub_thought_parts.append(th_txt)
+                        if open_thought_step is None:
+                            open_thought_step = TaskStep(
+                                id=f"th_{uuid.uuid4().hex[:8]}",
+                                title=f"{agent.name} thinking",
+                                kind="thought",
+                                author=agent.name,
+                                parent_agent=record.spawn_id,
+                                status="running",
+                                thought=th_txt,
+                            )
+                            with self._lock:
+                                self.steps.append(open_thought_step)
+                        else:
+                            open_thought_step.thought += th_txt
+                        self._emit(
+                            {
+                                **item,
+                                "author": agent.name,
+                                "parent_agent": record.spawn_id,
+                                "spawn_id": record.spawn_id,
+                                "step": open_thought_step.model_dump(),
+                            }
+                        )
+                    elif ev_type == "tool_call":
+                        if open_thought_step is not None and open_thought_step.status == "running":
+                            open_thought_step.status = "done"
+                            self._emit(
+                                {
+                                    "type": "step_update",
+                                    "step": open_thought_step.model_dump(),
+                                }
+                            )
+                            open_thought_step = None
+                        raw_args = _safe_args(item.get("args", {}))
+                        call_id = item.get("call_id") or uuid.uuid4().hex[:8]
+                        # ADK 2.x SSE may emit the same function_call twice (partial=True then finalized)
+                        if call_id in sub_step_timers:
+                            step, _ = sub_step_timers[call_id]
+                            step.args = raw_args
+                            step.detail = str(raw_args)[:200]
+                            self._emit(
+                                {
+                                    "type": "step_update",
+                                    "step": step.model_dump(),
+                                }
+                            )
+                            continue
+                        step = TaskStep(
+                            id=f"{record.spawn_id}_{call_id}",
+                            title=item["tool_name"],
+                            kind="tool",
+                            author=agent.name,
+                            parent_agent=record.spawn_id,
+                            status="running",
+                            tool_name=item["tool_name"],
+                            detail=str(raw_args)[:200],
+                            args=raw_args,
+                        )
+                        with self._lock:
+                            self.steps.append(step)
+                        sub_step_timers[call_id] = (step, time.perf_counter())
+                        self._emit(
+                            {
+                                **item,
+                                "author": agent.name,
+                                "parent_agent": record.spawn_id,
+                                "spawn_id": record.spawn_id,
+                                "args": raw_args,
+                                "step": step.model_dump(),
+                            }
+                        )
+                    elif ev_type == "tool_result":
+                        cid = item.get("call_id") or ""
+                        formatted = _format_output(item.get("response"))
+                        is_err = _is_error_response(item.get("response"))
+                        if cid in sub_step_timers:
+                            step, t0 = sub_step_timers.pop(cid)
+                            step.status = "error" if is_err else "done"
+                            step.duration_sec = round(time.perf_counter() - t0, 2)
+                            step.output = formatted
+                            self._emit(
+                                {
+                                    **item,
+                                    "author": agent.name,
+                                    "parent_agent": record.spawn_id,
+                                    "spawn_id": record.spawn_id,
+                                    "output": formatted,
+                                    "step": step.model_dump(),
+                                }
+                            )
+                        else:
+                            self._emit(
+                                {
+                                    **item,
+                                    "author": agent.name,
+                                    "parent_agent": record.spawn_id,
+                                    "spawn_id": record.spawn_id,
+                                    "output": formatted,
+                                }
+                            )
+                    elif ev_type == "text_delta":
+                        if open_thought_step is not None and open_thought_step.status == "running":
+                            open_thought_step.status = "done"
+                            self._emit(
+                                {
+                                    "type": "step_update",
+                                    "step": open_thought_step.model_dump(),
+                                }
+                            )
+                            open_thought_step = None
+                        txt = item["text"]
+                        if is_partial:
+                            saw_partial_text = True
+                            sub_partial_parts.append(txt)
+                        else:
+                            sub_final_parts.append(txt)
+                            turn_text_parts.append(txt)
+                        self._emit(
+                            {
+                                "type": "agent_text_delta",
+                                "author": agent.name,
+                                "parent_agent": record.spawn_id,
+                                "spawn_id": record.spawn_id,
+                                "text": txt,
+                                "partial": is_partial,
+                            }
+                        )
+                if is_final and turn_text_parts:
+                    candidate = "".join(turn_text_parts).strip()
+                    if candidate:
+                        sub_last_response_text = candidate
+
+            if open_thought_step is not None and open_thought_step.status == "running":
+                open_thought_step.status = "done"
+                self._emit({"type": "step_update", "step": open_thought_step.model_dump()})
+
+            for step, t0 in sub_step_timers.values():
+                step.status = "done"
+                step.duration_sec = round(time.perf_counter() - t0, 2)
+                self._emit({"type": "step_update", "step": step.model_dump()})
+
+            output = (
+                sub_last_response_text
+                or "".join(sub_final_parts).strip()
+                or "".join(sub_partial_parts).strip()
+            )
+            agent_step.status = "done"
+            agent_step.duration_sec = round(time.perf_counter() - t_agent_start, 2)
+            agent_step.output = _format_output(output)
+            agent_step.thought = "".join(sub_thought_parts)
             done_rec = self.spawns.finish(record.spawn_id, output_preview=output)
             self.emit_progress(
                 "agent",
                 f"Completed agent {agent.name}",
-                {"status": "completed", "spawn": done_rec.to_dict() if done_rec else record.to_dict()},
+                {
+                    "status": "completed",
+                    "spawn_id": record.spawn_id,
+                    "agent": agent.name,
+                    "output": agent_step.output,
+                    "spawn": done_rec.to_dict() if done_rec else record.to_dict(),
+                    "step": agent_step.model_dump(),
+                },
             )
             return {"agent": agent.name, "output": output, "session_id": sub_sid}
         except Exception as exc:
+            agent_step.status = "error"
+            agent_step.duration_sec = round(time.perf_counter() - t_agent_start, 2)
+            agent_step.output = str(exc)
             err_rec = self.spawns.finish(record.spawn_id, error=str(exc))
             self.emit_progress(
                 "agent",
                 f"Agent {agent.name} failed: {exc}",
-                {"status": "failed", "spawn": err_rec.to_dict() if err_rec else record.to_dict()},
+                {
+                    "status": "failed",
+                    "spawn_id": record.spawn_id,
+                    "agent": agent.name,
+                    "output": str(exc),
+                    "spawn": err_rec.to_dict() if err_rec else record.to_dict(),
+                    "step": agent_step.model_dump(),
+                },
             )
             raise
 
@@ -274,13 +529,6 @@ class RunSession:
                 guard_fn=guard_fn,
             )
         )
-        registry.register_many(
-            build_generative_ui_tools(
-                self.artifact_store,
-                emit_inline_html=self._on_inline_html,
-                guard_fn=guard_fn,
-            )
-        )
         self.tool_registry = registry
 
         dynamic_runner = DynamicAgentRunner(
@@ -305,10 +553,22 @@ class RunSession:
             clarify_manager=self.clarify_manager,
             emit_cb=self._emit,
         )
+        compaction_cfg = None
+        if self.config.features.compaction.enabled:
+            compaction_cfg = EventsCompactionConfig(
+                compaction_interval=max(4, self.config.features.compaction.max_history_events),
+                overlap_size=max(2, self.config.features.compaction.keep_recent_events),
+            )
+        adk_app = AdkApp(
+            name="agentfleet",
+            root_agent=self._coordinator,
+            events_compaction_config=compaction_cfg,
+            context_cache_config=ContextCacheConfig(),
+        )
         self._runner = Runner(
-            agent=self._coordinator,
-            app_name="agentfleet",
+            app=adk_app,
             session_service=self.adk_session_service,
+            auto_create_session=True,
         )
         self._coordinator_version = self.config.config_version
         return self._runner
@@ -334,6 +594,15 @@ class RunSession:
         self._adk_session_ready = True
 
     def _sync_api_key_env(self) -> None:
+        if self.config.is_vertex_ai():
+            os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
+            project = self.config.get_vertex_project()
+            if project:
+                os.environ.setdefault("GOOGLE_CLOUD_PROJECT", project)
+            location = self.config.get_vertex_location()
+            if location:
+                os.environ.setdefault("GOOGLE_CLOUD_LOCATION", location)
+            return
         key = self.config.get_api_key()
         if key:
             os.environ.setdefault("GEMINI_API_KEY", key)
@@ -345,6 +614,7 @@ class RunSession:
         *,
         step_timers: dict[str, tuple[TaskStep, float]],
         final_parts: list[str],
+        open_thoughts: dict[str, TaskStep],
     ) -> None:
         in_t, out_t, th_t = extract_usage_from_event(event)
         if in_t or out_t or th_t:
@@ -353,34 +623,76 @@ class RunSession:
 
         deltas = extract_adk_event_deltas(event)
         is_partial = bool(getattr(event, "partial", False))
+
+        def _close_thought(auth: str) -> None:
+            th_step = open_thoughts.pop(auth, None)
+            if th_step is not None and th_step.status == "running":
+                th_step.status = "done"
+                self._emit({"type": "step_update", "step": th_step.model_dump()})
+
         for item in deltas:
             ev_type = item["type"]
+            author = item.get("author") or "coordinator"
             if ev_type == "text_delta":
+                _close_thought(author)
                 if not is_partial:
                     final_parts.append(item["text"])
                 self._emit(item)
             elif ev_type == "thought_delta":
-                self._emit(item)
+                th_txt = item["text"]
+                th_step = open_thoughts.get(author)
+                if th_step is None:
+                    th_step = TaskStep(
+                        id=f"th_{uuid.uuid4().hex[:8]}",
+                        title=f"{author} thinking",
+                        kind="thought",
+                        author=author,
+                        status="running",
+                        thought=th_txt,
+                    )
+                    open_thoughts[author] = th_step
+                    with self._lock:
+                        self.steps.append(th_step)
+                else:
+                    th_step.thought += th_txt
+                self._emit({**item, "step": th_step.model_dump()})
             elif ev_type == "tool_call":
+                _close_thought(author)
+                raw_args = _safe_args(item.get("args", {}))
+                call_id = item.get("call_id") or uuid.uuid4().hex[:8]
+                # ADK 2.x SSE may emit a partial function_call before the finalized one
+                if call_id in step_timers:
+                    step, _ = step_timers[call_id]
+                    step.args = raw_args
+                    step.detail = str(raw_args)[:200]
+                    self._emit({"type": "step_update", "step": step.model_dump()})
+                    continue
                 step = TaskStep(
-                    id=item.get("call_id") or uuid.uuid4().hex[:8],
-                    title=f"Running {item['tool_name']}",
+                    id=call_id,
+                    title=item["tool_name"],
+                    kind="tool",
+                    author=author,
                     status="running",
                     tool_name=item["tool_name"],
-                    detail=str(item.get("args", {}))[:200],
+                    detail=str(raw_args)[:200],
+                    args=raw_args,
                 )
-                self.steps.append(step)
+                with self._lock:
+                    self.steps.append(step)
                 step_timers[step.id] = (step, time.perf_counter())
-                self._emit({**item, "step": step.model_dump()})
+                self._emit({**item, "args": raw_args, "step": step.model_dump()})
             elif ev_type == "tool_result":
                 cid = item.get("call_id") or ""
+                formatted = _format_output(item.get("response"))
+                is_err = _is_error_response(item.get("response"))
                 if cid in step_timers:
                     step, t0 = step_timers.pop(cid)
-                    step.status = "done"
+                    step.status = "error" if is_err else "done"
                     step.duration_sec = round(time.perf_counter() - t0, 2)
-                    self._emit({**item, "step": step.model_dump()})
+                    step.output = formatted
+                    self._emit({**item, "output": formatted, "step": step.model_dump()})
                 else:
-                    self._emit(item)
+                    self._emit({**item, "output": formatted})
 
     async def run(
         self,
@@ -445,11 +757,13 @@ class RunSession:
             self.active_status = "idle"
             return self._build_result(reply, mode="goal")
 
-        # Validate Gemini API key
-        if not self.config.has_api_key():
+        # Validate Gemini API key or Vertex AI project configuration
+        if not self.config.has_auth_configured():
             err_msg = (
-                "Gemini API key is not configured. Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) "
-                "in your `.env` file or environment and restart/retry."
+                "Gemini/Vertex AI auth is not configured. Set either `GEMINI_API_KEY` "
+                "or Vertex AI variables (`GOOGLE_GENAI_USE_VERTEXAI=true`, "
+                "`GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`) in your `.env` file "
+                "and restart/retry."
             )
             self._emit({"type": "error", "error": err_msg})
             self._record_turn(task, err_msg)
@@ -485,22 +799,29 @@ class RunSession:
 
         watcher = asyncio.create_task(_watch_cancel())
         step_timers: dict[str, tuple[TaskStep, float]] = {}
+        open_thoughts: dict[str, TaskStep] = {}
         final_parts: list[str] = []
 
         try:
             with trace_operation("run_session.turn", session_id=self.session_id, mode=parsed.mode):
-                run_cfg = RunConfig(streaming_mode=StreamingMode.SSE)
+                run_cfg = RunConfig(
+                    streaming_mode=StreamingMode.SSE,
+                    include_thoughts_from_other_agents=True,
+                )
                 msg = types.Content(
                     role="user",
                     parts=[types.Part.from_text(text=effective_prompt)],
                 )
-                async for event in runner.run_async(
-                    user_id="web_user",
-                    session_id=self.session_id,
-                    new_message=msg,
-                    run_config=run_cfg,
-                    abort_signal=abort_signal,
-                ):
+                run_kwargs: dict[str, Any] = {
+                    "user_id": "web_user",
+                    "session_id": self.session_id,
+                    "new_message": msg,
+                    "run_config": run_cfg,
+                }
+                if "abort_signal" in inspect.signature(runner.run_async).parameters:
+                    run_kwargs["abort_signal"] = abort_signal
+
+                async for event in runner.run_async(**run_kwargs):
                     if cancel_event and cancel_event.is_set():
                         self.active_status = "cancelled"
                         self.cancelled = True
@@ -509,12 +830,20 @@ class RunSession:
                         event,
                         step_timers=step_timers,
                         final_parts=final_parts,
+                        open_thoughts=open_thoughts,
                     )
+
+            for th_step in open_thoughts.values():
+                if th_step.status == "running":
+                    th_step.status = "done"
+                    self._emit({"type": "step_update", "step": th_step.model_dump()})
+            open_thoughts.clear()
 
             # Mark any remaining open steps complete
             for step, t0 in step_timers.values():
                 step.status = "done"
                 step.duration_sec = round(time.perf_counter() - t0, 2)
+                self._emit({"type": "step_update", "step": step.model_dump()})
 
             answer = "\n".join(p for p in final_parts if p).strip()
             if not answer and self.active_status == "cancelled":
@@ -558,9 +887,22 @@ class RunSession:
         except Exception as exc:
             self.active_status = "error"
             err_text = str(exc)
+            turn_steps = [s.model_dump() for s in self.steps[turn_steps_start:]]
             self._emit({"type": "error", "error": err_text})
-            self._record_turn(task, f"Error: {err_text}")
-            return self._build_result(f"Error: {err_text}", error=err_text, mode=parsed.mode)
+            self._record_turn(
+                task,
+                f"Error: {err_text}",
+                steps=turn_steps,
+                widgets=self.inline_html_widgets[turn_widgets_start:],
+                artifacts=self.artifact_store.get_run_registry(),
+            )
+            return self._build_result(
+                f"Error: {err_text}",
+                error=err_text,
+                mode=parsed.mode,
+                steps=turn_steps,
+                widgets=self.inline_html_widgets[turn_widgets_start:],
+            )
         finally:
             abort_signal.set()
             watcher.cancel()

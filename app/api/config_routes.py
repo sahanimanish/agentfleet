@@ -28,32 +28,6 @@ def register_config_routes(app: FastAPI, orchestrator: Orchestrator) -> None:
     def get_config() -> Any:
         return orchestrator.config.to_public_dict()
 
-    @router.post("/api/config/api-key")
-    async def set_api_key(request: Request) -> Any:
-        data = await _json_body(request)
-        api_key = str(data.get("api_key", "")).strip()
-        if not api_key:
-            return JSONResponse({"error": "Missing 'api_key'."}, status_code=400)
-        os.environ["GEMINI_API_KEY"] = api_key
-        os.environ["GOOGLE_API_KEY"] = api_key
-        if data.get("persist_env"):
-            env_path = Path(".env")
-            lines = (
-                env_path.read_text(encoding="utf-8").splitlines()
-                if env_path.exists()
-                else []
-            )
-            filtered = [
-                ln
-                for ln in lines
-                if not ln.startswith("GEMINI_API_KEY=")
-                and not ln.startswith("GOOGLE_API_KEY=")
-            ]
-            filtered.append(f"GEMINI_API_KEY={api_key}")
-            env_path.write_text("\n".join(filtered) + "\n", encoding="utf-8")
-        orchestrator.invalidate_all_sessions()
-        return {"api_key_configured": orchestrator.config.has_api_key()}
-
     @router.post("/api/config/model")
     async def set_model(request: Request) -> Any:
         data = await _json_body(request)

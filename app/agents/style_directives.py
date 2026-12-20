@@ -83,7 +83,7 @@ DIRECTIVE_REGISTRY: dict[str, DirectiveSpec] = {
         name="visual",
         kind="style",
         description="Prefer charts, tables, and inline Generative UI HTML",
-        instruction="Prefer rich visual presentation: use render_inline_html dashboards, charts, or structured tables.",
+        instruction="Prefer rich visual presentation: output self-contained fenced ```html blocks for dashboards, charts, and interactive UI cards (they render live in real time in chat).",
     ),
     "swarm": DirectiveSpec(
         name="swarm",

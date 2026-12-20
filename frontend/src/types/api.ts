@@ -52,10 +52,18 @@ export interface DirectiveItem {
 export interface StepItem {
   id: string;
   title?: string;
-  tool_name?: string;
+  kind?: 'tool' | 'thought' | 'agent' | 'error';
+  author?: string;
+  parent_agent?: string;
   status?: string;
   duration_sec?: number | null;
+  thought?: string;
+  tool_name?: string;
   detail?: string;
+  model?: string;
+  args?: Record<string, unknown>;
+  output?: string;
+  started_at?: string;
 }
 
 export interface ArtifactMeta {
@@ -80,8 +88,10 @@ export interface ChatMessage {
   content: string;
   steps?: StepItem[];
   thoughts?: string;
+  agentStreams?: Record<string, { text: string; sawPartial: boolean }>;
   widgets?: InlineWidget[];
   artifacts?: ArtifactMeta[];
+  error?: string;
   streaming?: boolean;
   banners?: InteractiveBanner[];
 }

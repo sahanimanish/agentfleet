@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -42,7 +43,10 @@ def create_app(
     start_jobs: bool = True,
 ) -> FastAPI:
     """Create and configure the FastAPI application with all API and SPA routes."""
-    load_dotenv()
+    project_env = Path(__file__).resolve().parent.parent.parent / ".env"
+    if project_env.exists():
+        load_dotenv(dotenv_path=project_env, override=False)
+    load_dotenv(override=False)
 
     orchestrator = Orchestrator(config=config)
     scheduler = create_scheduler(orchestrator)
